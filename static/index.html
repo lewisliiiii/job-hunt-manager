@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>求職追蹤</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="求職追蹤首頁">
+        <span class="brand-mark">J</span>
+        <span>求職<span class="brand-light">追蹤</span></span>
+      </a>
+      <div class="side-label">工作空間</div>
+      <nav class="main-nav" aria-label="主選單">
+        <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span>總覽</button>
+        <button class="nav-link" data-page="jobs"><span class="nav-icon">▤</span>所有職位</button>
+      </nav>
+      <div class="stage-section">
+        <div class="side-label">求職階段</div>
+        <label class="sr-only" for="stage-select">選擇求職階段</label>
+        <select id="stage-select" class="stage-select"></select>
+        <button id="edit-stage" class="text-button stage-config">階段設定 <span>↗</span></button>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="privacy-note"><span class="privacy-dot"></span><span>資料儲存在這部電腦</span></div>
+        <button id="new-stage" class="new-stage-button"><span>＋</span> 新增求職階段</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow" id="today-label"></div>
+          <h1 id="page-title">求職總覽</h1>
+        </div>
+        <button id="add-job" class="primary-button"><span>＋</span> 新增職位</button>
+      </header>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section id="dashboard-page" class="page"></section>
+      <section id="jobs-page" class="page" hidden></section>
+      <section id="job-page" class="page job-page" hidden></section>
+    </main>
+  </div>
+
+  <dialog id="job-dialog" class="app-dialog job-dialog">
+    <div id="job-dialog-content"></div>
+  </dialog>
+  <dialog id="document-dialog" class="app-dialog document-dialog">
+    <form id="document-form" class="document-upload-form">
+      <div class="dialog-heading">
+        <div><div class="eyebrow">職位文件</div><h2>新增文件</h2></div>
+        <button type="button" class="icon-button" data-close-document aria-label="關閉">×</button>
+      </div>
+      <div class="document-upload-control">
+        <button type="button" class="secondary-button" id="choose-file">選擇檔案</button>
+        <span class="empty-inline" id="selected-file">尚未選擇檔案</span>
+        <input class="upload-input" name="file" type="file" id="document-file" required>
+      </div>
+      <p class="form-hint">支援各類文件，每個檔案上限 25 MB。</p>
+      <p id="document-error" class="document-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" data-close-document>取消</button>
+        <button type="submit" class="primary-button" id="save-document" disabled>保存文件</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="stage-dialog" class="app-dialog stage-dialog">
+    <form id="stage-form" class="dialog-form">
+      <div class="dialog-heading">
+        <div><div class="eyebrow">求職規劃</div><h2 id="stage-dialog-title">新增階段</h2></div>
+        <button type="button" class="icon-button" data-close-stage aria-label="關閉">×</button>
+      </div>
+      <label>階段名稱<input name="name" required maxlength="80" placeholder="例如：畢業工作"></label>
+      <label>未收到回覆後標為失敗（天）<input name="expiry_days" type="number" min="1" max="3650" value="120" required></label>
+      <p class="form-hint">只會自動更新有填申請日期、仍在處理中的職位。已獲 Offer 或已結案的記錄不會被更改。</p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" data-close-stage>取消</button>
+        <button type="submit" class="primary-button">儲存階段</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
