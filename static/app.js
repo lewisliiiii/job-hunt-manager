@@ -12,14 +12,25 @@ const state = {
   stages: [],
   stageId: null,
   jobs: [],
+  settings: null,
+  currentJob: null,
   page: "dashboard",
   jobFilter: "all",
   editingJobId: null,
   editingStageId: null,
   activeField: null,
   activeFieldDirty: false,
+  settingsDirty: false,
+  lastComponentDropAt: 0,
   noticeTimer: null,
 };
+
+const FILENAME_COMPONENTS = [
+  ["full_name", "用家全名"],
+  ["company", "公司名稱"],
+  ["position", "職位名稱"],
+  ["suffix", "自訂文字"],
+];
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -58,18 +69,27 @@ function showNotice(message, isError = false) {
 }
 
 function setPage(page) {
-  if (page !== state.page && !confirmLeavingJob()) return false;
+  const changed = page !== state.page;
+  if (changed && !confirmLeavingJob()) return false;
   state.page = page;
   $("#dashboard-page").hidden = page !== "dashboard";
   $("#jobs-page").hidden = page !== "jobs";
   $("#job-page").hidden = page !== "job";
+  $("#settings-page").hidden = page !== "settings";
   $(".topbar").hidden = page === "job";
+  $("#add-job").hidden = page === "settings";
   $$(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.page === (page === "job" ? "jobs" : page)));
-  $("#page-title").textContent = page === "dashboard" ? "求職總覽" : "所有職位";
+  $("#page-title").textContent = page === "dashboard" ? "求職總覽" : page === "settings" ? "設定" : "所有職位";
+  if (page === "settings" && (changed || !$("#settings-form"))) renderSettingsPage();
   return true;
 }
 
 function confirmLeavingJob() {
+  if (state.page === "settings" && state.settingsDirty) {
+    if (!window.confirm("設定有尚未保存的修改。要放棄修改並離開嗎？")) return false;
+    state.settingsDirty = false;
+    return true;
+  }
   if (state.page !== "job") return true;
   if (state.activeFieldDirty && !window.confirm("這個欄位有尚未保存的修改。要放棄修改並離開嗎？")) {
     return false;
@@ -128,6 +148,11 @@ async function loadStages(preferredId) {
   localStorage.setItem("job-hunt-stage", String(state.stageId));
 }
 
+async function loadSettings() {
+  const result = await api("/api/settings");
+  state.settings = result.settings;
+}
+
 async function refresh() {
   if (!state.stageId) return;
   const [jobsResult, dashboard] = await Promise.all([
@@ -138,6 +163,215 @@ async function refresh() {
   $("#today-label").textContent = `${currentStage().name} · ${formatDate(localDateIso(), { month: "long", day: "numeric", year: "numeric" })}`;
   renderDashboard(dashboard);
   renderJobs();
+}
+
+function safeFilenameComponent(value) {
+  let cleaned = String(value || "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/g, "")
+    .slice(0, 60)
+    .replace(/[. ]+$/g, "");
+  if (/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(cleaned)) cleaned = `_${cleaned}`;
+  return cleaned;
+}
+
+function formattedResumeName(settings, company, position, sourceName) {
+  const spaceReplacement = settings.space_replacement;
+  const formatComponent = (value) => {
+    const component = safeFilenameComponent(value);
+    return spaceReplacement ? component.replace(/ /g, spaceReplacement) : component;
+  };
+  const components = {
+    full_name: formatComponent(settings.full_name),
+    company: formatComponent(company),
+    position: formatComponent(position),
+    suffix: formatComponent(settings.suffix),
+  };
+  const parts = settings.name_order.split(",").map((key) => components[key]).filter(Boolean);
+  const dot = sourceName.lastIndexOf(".");
+  const extension = dot > 0 ? sourceName.slice(dot).slice(0, 20) : "";
+  return `${parts.join(settings.separator).slice(0, 200)}${extension}`;
+}
+
+function renderSettingsPage() {
+  if (!state.settings) return;
+  const settings = state.settings;
+  const page = $("#settings-page");
+  page.innerHTML = `
+    <section class="panel settings-panel">
+      <header class="panel-header"><div><div class="panel-heading"><h2>履歷檔名設定</h2></div><div class="panel-subtitle">設定個人資料和履歷上傳時的預設命名方式</div></div></header>
+      <div class="panel-body settings-panel-body">
+        <form id="settings-form" class="settings-form">
+          <label class="setting-toggle settings-master-toggle"><input name="rename_cv_enabled" type="checkbox" ${settings.rename_cv_enabled ? "checked" : ""}>預設啟用履歷重新命名</label>
+          <fieldset id="cv-naming-options" class="settings-subsettings">
+            <legend class="sr-only">履歷檔名選項</legend>
+            <label>用家全名<input name="full_name" maxlength="120" value="${escapeHtml(settings.full_name)}" placeholder="例如：LI Tai Man"></label>
+            <div class="settings-section-title">檔名元素</div>
+            <input type="hidden" name="name_order" value="${escapeHtml(settings.name_order)}">
+            <div id="filename-component-builder" class="component-builder"></div>
+            <label>元素之間的分隔符<input name="separator" value="${escapeHtml(settings.separator)}" placeholder="_" aria-describedby="separator-hint"></label>
+            <label>文字內空格替代符號<input name="space_replacement" value="${escapeHtml(settings.space_replacement)}" placeholder="留空以保留空格" aria-describedby="space-replacement-hint"></label>
+            <label>自訂文字內容<input name="suffix" maxlength="32" value="${escapeHtml(settings.suffix)}" placeholder="例如：CV 或 Resume"></label>
+            <div class="settings-preview"><div class="settings-preview-label">預覽</div><code id="settings-filename-preview"></code></div>
+            <p id="separator-hint" class="form-hint">可使用任何安全字元；Windows、macOS 和 Linux 都無法用「&lt; &gt; : &quot; / \\ | ? *」等字元作檔名分隔符。</p>
+            <p id="space-replacement-hint" class="form-hint">套用於姓名、公司、職位和自訂文字；留空則保留各元素內的空格。副檔名會沿用原檔。</p>
+          </fieldset>
+          <div class="dialog-actions"><button type="submit" class="primary-button">儲存設定</button></div>
+        </form>
+      </div>
+    </section>`;
+  const form = $("#settings-form", page);
+  const options = $("#cv-naming-options", form);
+  const componentOrder = form.elements.name_order;
+  renderComponentBuilder(form);
+  const updateNameRequirement = () => {
+    const enabled = form.elements.rename_cv_enabled.checked;
+    options.disabled = !enabled;
+    form.elements.full_name.required = enabled && componentOrder.value.split(",").includes("full_name");
+  };
+  const updatePreview = () => {
+    const preview = formattedResumeName({
+      full_name: form.elements.full_name.value,
+      name_order: componentOrder.value,
+      separator: form.elements.separator.value,
+      space_replacement: form.elements.space_replacement.value,
+      suffix: form.elements.suffix.value,
+    }, "Apple", "Software Engineer Intern", "CV.pdf");
+    $("#settings-filename-preview", page).textContent = preview;
+  };
+  form.addEventListener("input", () => {
+    state.settingsDirty = true;
+    updatePreview();
+  });
+  form.addEventListener("change", () => {
+    state.settingsDirty = true;
+    updateNameRequirement();
+    updatePreview();
+  });
+  form.addEventListener("click", (event) => {
+    const component = event.target.closest("[data-filename-component]");
+    if (!component || Date.now() - state.lastComponentDropAt < 500) return;
+    event.preventDefault();
+    const order = componentOrder.value ? componentOrder.value.split(",") : [];
+    const key = component.dataset.filenameComponent;
+    if (order.includes(key)) {
+      if (order.length === 1) {
+        showNotice("檔名需至少保留一項元素。", true);
+        return;
+      }
+      componentOrder.value = order.filter((item) => item !== key).join(",");
+    } else {
+      componentOrder.value = [...order, key].join(",");
+    }
+    renderComponentBuilder(form);
+    updateNameRequirement();
+    state.settingsDirty = true;
+    updatePreview();
+  });
+  form.addEventListener("dragstart", (event) => {
+    const chip = event.target.closest("[data-filename-component]");
+    if (!chip || options.disabled) return;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", chip.dataset.filenameComponent);
+  });
+  form.addEventListener("dragover", (event) => {
+    const zone = event.target.closest("[data-component-zone]");
+    if (!zone || options.disabled) return;
+    event.preventDefault();
+    zone.classList.add("drag-over");
+  });
+  form.addEventListener("dragleave", (event) => {
+    const zone = event.target.closest("[data-component-zone]");
+    if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove("drag-over");
+  });
+  form.addEventListener("drop", (event) => {
+    const zone = event.target.closest("[data-component-zone]");
+    if (!zone || options.disabled) return;
+    event.preventDefault();
+    const component = event.dataTransfer.getData("text/plain");
+    const target = event.target.closest("[data-filename-component]");
+    const after = target && event.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2;
+    zone.classList.remove("drag-over");
+    if (!updateFilenameComponentOrder(form, component, zone.dataset.componentZone, target?.dataset.filenameComponent, after)) return;
+    state.lastComponentDropAt = Date.now();
+    updateNameRequirement();
+    state.settingsDirty = true;
+    updatePreview();
+  });
+  form.addEventListener("submit", saveSettings);
+  updateNameRequirement();
+  updatePreview();
+}
+
+function renderComponentBuilder(form) {
+  const orderInput = form.elements.name_order;
+  const included = orderInput.value ? orderInput.value.split(",") : [];
+  const available = FILENAME_COMPONENTS.filter(([key]) => !included.includes(key));
+  const button = (key, zone) => {
+    const label = FILENAME_COMPONENTS.find(([component]) => component === key)[1];
+    return `<button type="button" class="component-chip" draggable="true" data-filename-component="${key}" aria-label="${zone === "included" ? "點擊移出" : "點擊加入"}：${label}">${label}<span aria-hidden="true">⠿</span></button>`;
+  };
+  const list = (items, zone, emptyText) => `<div class="component-dropzone ${zone === "included" ? "component-included" : "component-available"}" data-component-zone="${zone}">
+    ${items.map(([key]) => button(key, zone)).join("") || `<span class="component-empty">${emptyText}</span>`}
+  </div>`;
+  $("#filename-component-builder", form).innerHTML = `
+    <div class="component-list"><div class="component-list-title">檔名會包含（可拖曳排序）</div>${list(included.map((key) => [key]), "included", "拖曳元素到這裡")}</div>
+    <div class="component-list"><div class="component-list-title">不包含（可拖入檔名）</div>${list(available, "available", "所有元素已包含")}</div>
+    <p class="form-hint component-builder-hint">拖曳按鈕加入、移出或排序；亦可點擊按鈕切換包含狀態。至少保留一項元素。</p>`;
+}
+
+function updateFilenameComponentOrder(form, key, zone, targetKey, after) {
+  if (!FILENAME_COMPONENTS.some(([component]) => component === key)) return false;
+  if (targetKey === key) return false;
+  let order = form.elements.name_order.value ? form.elements.name_order.value.split(",") : [];
+  if (zone === "available") {
+    if (order.includes(key) && order.length === 1) {
+      showNotice("檔名需至少保留一項元素。", true);
+      return false;
+    }
+    order = order.filter((component) => component !== key);
+  } else if (zone === "included") {
+    order = order.filter((component) => component !== key);
+    const targetIndex = targetKey ? order.indexOf(targetKey) : -1;
+    if (targetIndex < 0) order.push(key);
+    else order.splice(targetIndex + (after ? 1 : 0), 0, key);
+  } else {
+    return false;
+  }
+  if (order.join(",") === form.elements.name_order.value) return false;
+  form.elements.name_order.value = order.join(",");
+  renderComponentBuilder(form);
+  return true;
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = {
+    rename_cv_enabled: form.elements.rename_cv_enabled.checked,
+  };
+  if (data.rename_cv_enabled) {
+    data.full_name = form.elements.full_name.value;
+    data.name_order = form.elements.name_order.value;
+    data.separator = form.elements.separator.value;
+    data.space_replacement = form.elements.space_replacement.value;
+    data.suffix = form.elements.suffix.value;
+  }
+  try {
+    const result = await api("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    state.settings = result.settings;
+    state.settingsDirty = false;
+    renderSettingsPage();
+    showNotice("設定已保存。");
+  } catch (error) {
+    showNotice(error.message, true);
+  }
 }
 
 function renderDashboard(dashboard) {
@@ -401,7 +635,7 @@ function renderEvents(events) {
 function renderDocuments(documents) {
   if (!documents.length) return `<div class="empty-inline">尚未儲存文件，例如 CV 或作品集。</div>`;
   return documents.map((document) => `<article class="detail-item">
-    <div class="detail-item-top"><a class="file-name" href="/api/documents/${document.id}" download>${escapeHtml(document.original_name)}</a><button class="mini-action" data-delete-document="${document.id}" aria-label="刪除文件">刪除</button></div>
+    <div class="detail-item-top"><div><a class="file-name" href="/api/documents/${document.id}" download>${escapeHtml(document.original_name)}</a> <span class="type-tag">${document.document_type === "resume" ? "履歷" : "其他"}</span></div><button class="mini-action" data-delete-document="${document.id}" aria-label="刪除文件">刪除</button></div>
     <div class="detail-item-meta">已儲存於本機 · ${formatDate(document.uploaded_at.slice(0, 10))}</div></article>`).join("");
 }
 
@@ -528,7 +762,26 @@ function openDocumentDialog() {
   $("#save-document").disabled = true;
   $("#document-error").hidden = true;
   $("#document-error").textContent = "";
+  $("#rename-cv").checked = state.settings.rename_cv_enabled;
+  $("#rename-cv").disabled = !state.settings.full_name;
+  updateUploadPreview();
   $("#document-dialog").showModal();
+}
+
+function updateUploadPreview() {
+  const isResume = $("#document-type").value === "resume";
+  const renameEnabled = isResume && $("#rename-cv").checked;
+  const file = $("#document-file").files[0];
+  const preview = $("#resume-filename-preview");
+  const missingName = isResume && !state.settings.full_name;
+  $("#resume-options").hidden = !isResume;
+  $("#resume-name-required").hidden = !missingName;
+  preview.hidden = !renameEnabled || !file || file.size > 25 * 1024 * 1024 || missingName;
+  if (!preview.hidden) {
+    preview.textContent = `重新命名預覽：${formattedResumeName(
+      state.settings, state.currentJob.company, state.currentJob.title, file.name
+    )}`;
+  }
 }
 
 function bindDocumentDialog() {
@@ -541,14 +794,18 @@ function bindDocumentDialog() {
       submit.disabled = true;
       error.textContent = "文件超過 25 MB 上限，請選擇較小的檔案。";
       error.hidden = false;
+      updateUploadPreview();
       return;
     }
     $("#selected-file").textContent = file?.name || "尚未選擇檔案";
     submit.disabled = !file;
     error.hidden = true;
     error.textContent = "";
+    updateUploadPreview();
   });
   $("#choose-file").addEventListener("click", () => $("#document-file").click());
+  $("#document-type").addEventListener("change", updateUploadPreview);
+  $("#rename-cv").addEventListener("change", updateUploadPreview);
   $("#document-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = $("#document-file").files[0];
@@ -561,13 +818,15 @@ function bindDocumentDialog() {
     }
     const data = new FormData();
     data.append("file", file);
+    data.append("document_type", $("#document-type").value);
+    data.append("rename_cv", $("#rename-cv").checked ? "true" : "false");
     $("#save-document").disabled = true;
     try {
-      await api(`/api/jobs/${jobId}/documents`, { method: "POST", body: data });
+      const result = await api(`/api/jobs/${jobId}/documents`, { method: "POST", body: data });
       $("#document-dialog").close();
       await refresh();
       await openJob(jobId);
-      showNotice("文件已安全儲存在本機。");
+      showNotice(`文件已儲存在本機：${result.document.original_name}`);
     } catch (error) {
       $("#document-error").textContent = error.message;
       $("#document-error").hidden = false;
@@ -754,7 +1013,7 @@ async function initialize() {
   $("#today-label").textContent = new Intl.DateTimeFormat("zh-HK", { dateStyle: "full" }).format(new Date());
   document.addEventListener("click", handleClick);
   window.addEventListener("beforeunload", (event) => {
-    if (state.activeFieldDirty) {
+    if (state.activeFieldDirty || state.settingsDirty) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -795,6 +1054,7 @@ async function initialize() {
   });
   try {
     await loadStages();
+    await loadSettings();
     await refresh();
     window.setInterval(() => {
       if (!document.hidden && !$("#job-dialog").open) {

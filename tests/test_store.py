@@ -113,6 +113,116 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(saved["interview_time"], "14:30")
         self.assertEqual(saved["interview_format"], "One Way Interview")
 
+    def test_cv_upload_uses_configured_filename_and_other_files_keep_their_name(self):
+        job = self.create_job(company="Apple", title="Software Engineer Intern")
+        self.store.update_settings({
+            "full_name": "LI Tai Man",
+            "rename_cv_enabled": True,
+            "name_order": "full_name,company,position,suffix",
+            "separator": "_",
+            "space_replacement": "",
+            "suffix": "CV",
+        })
+
+        resume = self.store.add_document(
+            job["id"], "my_resume.pdf", b"resume", document_type="resume", rename_cv=True
+        )
+        resume_metadata, resume_path = self.store.get_document(resume["id"])
+        duplicate = self.store.add_document(
+            job["id"], "my_resume.pdf", b"second resume", document_type="resume", rename_cv=True
+        )
+        duplicate_metadata, duplicate_path = self.store.get_document(duplicate["id"])
+        other = self.store.add_document(
+            job["id"], "portfolio.pdf", b"portfolio", document_type="other", rename_cv=True
+        )
+        other_metadata, other_path = self.store.get_document(other["id"])
+
+        self.assertEqual(resume_metadata["original_name"], "LI Tai Man_Apple_Software Engineer Intern_CV.pdf")
+        self.assertEqual(resume_path.name, resume_metadata["original_name"])
+        self.assertEqual(resume_metadata["document_type"], "resume")
+        self.assertEqual(duplicate_metadata["original_name"], "LI Tai Man_Apple_Software Engineer Intern_CV (2).pdf")
+        self.assertEqual(duplicate_path.read_bytes(), b"second resume")
+        self.assertEqual(other_metadata["original_name"], "portfolio.pdf")
+        self.assertEqual(other_metadata["document_type"], "other")
+        self.assertEqual(other_path.name, "portfolio.pdf")
+
+        self.store.update_settings({
+            "separator": "-",
+            "space_replacement": "-",
+        })
+        hyphenated = self.store.add_document(
+            job["id"], "my_resume.pdf", b"hyphenated", document_type="resume", rename_cv=True
+        )
+        hyphenated_metadata, hyphenated_path = self.store.get_document(hyphenated["id"])
+        self.assertEqual(
+            hyphenated_metadata["original_name"],
+            "LI-Tai-Man-Apple-Software-Engineer-Intern-CV.pdf",
+        )
+        self.assertEqual(hyphenated_path.name, hyphenated_metadata["original_name"])
+
+    def test_default_cv_rename_requires_a_full_name(self):
+        with self.assertRaisesRegex(ValueError, "Enter your full name"):
+            self.store.update_settings({
+                "full_name": "",
+                "rename_cv_enabled": True,
+            })
+
+    def test_cv_filename_can_include_a_subset_and_use_custom_safe_separators(self):
+        job = self.create_job(company="Apple", title="Software Engineer Intern")
+        self.store.update_settings({
+            "full_name": "LI Tai Man",
+            "rename_cv_enabled": True,
+            "name_order": "suffix,company,position",
+            "separator": "+",
+            "space_replacement": ".",
+            "suffix": "Resume",
+        })
+
+        document = self.store.add_document(
+            job["id"], "resume.pdf", b"resume", document_type="resume", rename_cv=True
+        )
+
+        self.assertEqual(
+            self.store.get_document(document["id"])[0]["original_name"],
+            "Resume+Apple+Software.Engineer.Intern.pdf",
+        )
+
+    def test_cv_filename_can_use_only_the_custom_text_element(self):
+        job = self.create_job(company="Apple", title="Software Engineer Intern")
+        self.store.update_settings({
+            "full_name": "",
+            "rename_cv_enabled": True,
+            "name_order": "suffix",
+            "suffix": "Resume",
+        })
+
+        document = self.store.add_document(
+            job["id"], "resume.pdf", b"resume", document_type="resume", rename_cv=True
+        )
+
+        self.assertEqual(
+            self.store.get_document(document["id"])[0]["original_name"],
+            "Resume.pdf",
+        )
+
+    def test_cv_filename_separators_reject_cross_platform_invalid_characters(self):
+        self.store.update_settings({
+            "full_name": "LI Tai Man",
+            "rename_cv_enabled": True,
+        })
+        for invalid_separator in ("/", "\\", ":", "*", "\n"):
+            with self.subTest(separator=invalid_separator):
+                with self.assertRaisesRegex(ValueError, "cannot contain"):
+                    self.store.update_settings({"separator": invalid_separator})
+
+    def test_disabled_default_cv_renaming_locks_its_subsettings(self):
+        with self.assertRaisesRegex(ValueError, "Enable default CV renaming"):
+            self.store.update_settings({"separator": "-"})
+
+        unchanged = self.store.get_settings()
+        self.assertEqual(unchanged["separator"], "_")
+        self.assertFalse(unchanged["rename_cv_enabled"])
+
     def test_interview_time_must_use_valid_hh_mm_format(self):
         job = self.create_job()
         for invalid_time in ("25:00", "9:30", "14:30:00"):
@@ -125,7 +235,7 @@ class StoreTests(unittest.TestCase):
                         "interview_time": invalid_time,
                     })
 
-    def test_existing_database_gains_interview_fields_on_initialization(self):
+    def test_existing_database_gains_new_event_and_document_fields(self):
         with tempfile.TemporaryDirectory() as temporary:
             database = sqlite3.connect(Path(temporary) / "jobs.sqlite3")
             database.execute(
@@ -143,6 +253,37 @@ class StoreTests(unittest.TestCase):
                 )
                 """
             )
+            database.execute(
+                """
+                CREATE TABLE documents (
+                    id INTEGER PRIMARY KEY,
+                    job_id INTEGER NOT NULL,
+                    original_name TEXT NOT NULL,
+                    stored_name TEXT NOT NULL UNIQUE,
+                    uploaded_at TEXT NOT NULL
+                )
+                """
+            )
+            database.execute(
+                """
+                CREATE TABLE app_settings (
+                    id INTEGER PRIMARY KEY,
+                    full_name TEXT NOT NULL DEFAULT '',
+                    rename_cv_enabled INTEGER NOT NULL DEFAULT 0,
+                    name_order TEXT NOT NULL DEFAULT 'full_name,company,position',
+                    separator TEXT NOT NULL DEFAULT '_',
+                    name_word_separator TEXT NOT NULL DEFAULT ' ',
+                    suffix TEXT NOT NULL DEFAULT 'CV'
+                )
+                """
+            )
+            database.execute(
+                """
+                INSERT INTO app_settings
+                    (id, full_name, rename_cv_enabled, name_order, separator, name_word_separator, suffix)
+                VALUES (1, 'LI Tai Man', 0, 'full_name,company,position', '_', ' ', 'CV')
+                """
+            )
             database.commit()
             database.close()
 
@@ -157,6 +298,18 @@ class StoreTests(unittest.TestCase):
                 migrated.close()
             self.assertIn("interview_time", columns)
             self.assertIn("interview_format", columns)
+            migrated = sqlite3.connect(Path(temporary) / "jobs.sqlite3")
+            try:
+                document_columns = {
+                    row[1] for row in migrated.execute("PRAGMA table_info(documents)")
+                }
+            finally:
+                migrated.close()
+            self.assertIn("document_type", document_columns)
+            self.assertIn("disk_name", document_columns)
+            settings = Store(temporary).get_settings()
+            self.assertEqual(settings["space_replacement"], "")
+            self.assertEqual(settings["name_order"], "full_name,company,position,suffix")
 
     def test_job_documents_folder_is_created_for_existing_job_only(self):
         job = self.create_job()

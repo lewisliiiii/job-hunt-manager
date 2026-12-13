@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import sqlite3
 import uuid
@@ -10,6 +11,8 @@ from urllib.parse import urlparse
 
 APP_NAME = "job-hunt-manager"
 STATUSES = ("saved", "applied", "interviewing", "offer", "rejected", "withdrawn", "expired")
+NAME_COMPONENTS = ("full_name", "company", "position", "suffix")
+INVALID_FILENAME_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 def data_directory():
@@ -92,9 +95,20 @@ class Store:
                     job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
                     original_name TEXT NOT NULL,
                     stored_name TEXT NOT NULL UNIQUE,
+                    document_type TEXT NOT NULL DEFAULT 'other',
+                    disk_name TEXT NOT NULL DEFAULT '',
                     uploaded_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS documents_job_idx ON documents(job_id);
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    full_name TEXT NOT NULL DEFAULT '',
+                    rename_cv_enabled INTEGER NOT NULL DEFAULT 0,
+                    name_order TEXT NOT NULL DEFAULT 'full_name,company,position,suffix',
+                    separator TEXT NOT NULL DEFAULT '_',
+                    space_replacement TEXT NOT NULL DEFAULT '',
+                    suffix TEXT NOT NULL DEFAULT 'CV'
+                );
                 """
             )
             event_columns = {
@@ -105,6 +119,48 @@ class Store:
             if "interview_format" not in event_columns:
                 db.execute(
                     "ALTER TABLE events ADD COLUMN interview_format TEXT NOT NULL DEFAULT ''"
+                )
+            document_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(documents)").fetchall()
+            }
+            if "document_type" not in document_columns:
+                db.execute(
+                    "ALTER TABLE documents ADD COLUMN document_type TEXT NOT NULL DEFAULT 'other'"
+                )
+            if "disk_name" not in document_columns:
+                db.execute("ALTER TABLE documents ADD COLUMN disk_name TEXT NOT NULL DEFAULT ''")
+            settings_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(app_settings)").fetchall()
+            }
+            if "space_replacement" not in settings_columns:
+                db.execute(
+                    "ALTER TABLE app_settings ADD COLUMN space_replacement TEXT NOT NULL DEFAULT ''"
+                )
+                if "name_word_separator" in settings_columns:
+                    db.execute(
+                        """
+                        UPDATE app_settings
+                        SET space_replacement = CASE
+                            WHEN name_word_separator = ' ' THEN ''
+                            ELSE name_word_separator
+                        END
+                        """
+                    )
+            db.execute(
+                """
+                INSERT OR IGNORE INTO app_settings
+                    (id, full_name, rename_cv_enabled, name_order, separator, space_replacement, suffix)
+                VALUES (1, '', 0, 'full_name,company,position,suffix', '_', '', 'CV')
+                """
+            )
+            settings = db.execute(
+                "SELECT name_order FROM app_settings WHERE id = 1"
+            ).fetchone()
+            name_order = settings["name_order"].split(",") if settings["name_order"] else []
+            if "suffix" not in name_order:
+                db.execute(
+                    "UPDATE app_settings SET name_order = ? WHERE id = 1",
+                    (",".join([*name_order, "suffix"]),),
                 )
             if not db.execute("SELECT 1 FROM stages LIMIT 1").fetchone():
                 db.execute(
@@ -150,6 +206,98 @@ class Store:
             return [dict(row) for row in db.execute(
                 "SELECT * FROM stages ORDER BY created_at, id"
             ).fetchall()]
+
+    def get_settings(self):
+        row = self.one("SELECT * FROM app_settings WHERE id = 1")
+        settings = dict(row)
+        settings["rename_cv_enabled"] = bool(settings["rename_cv_enabled"])
+        return settings
+
+    def update_settings(self, data):
+        current = self.get_settings()
+        full_name = data.get("full_name", current["full_name"])
+        if not isinstance(full_name, str):
+            raise ValueError("Full name must be text")
+        full_name = full_name.strip()
+        if len(full_name) > 120:
+            raise ValueError("Full name must be 120 characters or fewer")
+
+        rename_cv_enabled = data.get("rename_cv_enabled", current["rename_cv_enabled"])
+        if not isinstance(rename_cv_enabled, bool):
+            raise ValueError("Default CV renaming setting must be on or off")
+
+        setting_fields = ("full_name", "name_order", "separator", "space_replacement", "suffix")
+        if not rename_cv_enabled:
+            if any(
+                field in data and data[field] != current[field]
+                for field in setting_fields
+            ):
+                raise ValueError("Enable default CV renaming to change its settings")
+            return self._save_cv_settings(current, rename_cv_enabled)
+
+        name_order = data.get("name_order", current["name_order"])
+        if not isinstance(name_order, str):
+            raise ValueError("Filename components must be text")
+        components = name_order.split(",") if name_order else []
+        if (
+            not components
+            or len(components) != len(set(components))
+            or any(component not in NAME_COMPONENTS for component in components)
+        ):
+            raise ValueError("Include at least one valid filename component")
+        if "full_name" in components and not full_name:
+            raise ValueError("Enter your full name before enabling default CV renaming")
+        separator = data.get("separator", current["separator"])
+        separator = self.valid_filename_separator(separator, "Filename separator")
+        space_replacement = data.get(
+            "space_replacement", current["space_replacement"]
+        )
+        space_replacement = self.valid_filename_separator(
+            space_replacement, "Space replacement"
+        )
+        suffix = data.get("suffix", current["suffix"])
+        if not isinstance(suffix, str):
+            raise ValueError("Filename suffix must be text")
+        suffix = suffix.strip()
+        if len(suffix) > 32:
+            raise ValueError("Filename suffix must be 32 characters or fewer")
+
+        settings = {
+            "full_name": full_name,
+            "rename_cv_enabled": rename_cv_enabled,
+            "name_order": name_order,
+            "separator": separator,
+            "space_replacement": space_replacement,
+            "suffix": suffix,
+        }
+        return self._save_cv_settings(settings, rename_cv_enabled)
+
+    @staticmethod
+    def valid_filename_separator(value, label):
+        if not isinstance(value, str):
+            raise ValueError(f"{label} must be text")
+        if INVALID_FILENAME_CHARACTERS.search(value):
+            raise ValueError(
+                f"{label} cannot contain Windows or cross-platform filename characters: <>:\"/\\|?*"
+            )
+        return value
+
+    def _save_cv_settings(self, settings, rename_cv_enabled):
+        with self.connect() as db:
+            db.execute(
+                """
+                UPDATE app_settings
+                SET full_name = ?, rename_cv_enabled = ?, name_order = ?,
+                    separator = ?, space_replacement = ?, suffix = ?
+                WHERE id = 1
+                """,
+                (
+                    settings["full_name"], int(rename_cv_enabled),
+                    settings["name_order"], settings["separator"],
+                    settings["space_replacement"], settings["suffix"],
+                ),
+            )
+        return self.get_settings()
 
     def create_stage(self, name, expiry_days=120):
         name = self.required_text(name, "Stage name")
@@ -327,7 +475,7 @@ class Store:
             (job_id,),
         )]
         result["documents"] = [dict(row) for row in self.one_all(
-            "SELECT id, original_name, uploaded_at FROM documents WHERE job_id = ? ORDER BY uploaded_at DESC",
+            "SELECT id, original_name, document_type, uploaded_at FROM documents WHERE job_id = ? ORDER BY uploaded_at DESC",
             (job_id,),
         )]
         return result
@@ -426,34 +574,107 @@ class Store:
             cursor = db.execute("DELETE FROM events WHERE id = ? AND job_id = ?", (event_id, job_id))
             return cursor.rowcount > 0
 
-    def add_document(self, job_id, original_name, content):
-        if not self.one("SELECT id FROM jobs WHERE id = ?", (job_id,)):
+    def add_document(self, job_id, original_name, content, document_type="other", rename_cv=False):
+        job = self.one("SELECT company, title FROM jobs WHERE id = ?", (job_id,))
+        if not job:
             raise ValueError("Job not found")
+        if document_type not in ("resume", "other"):
+            raise ValueError("Document type must be resume or other")
+        if not isinstance(rename_cv, bool):
+            raise ValueError("CV rename option must be true or false")
         safe_name = Path(original_name.replace("\\", "/")).name.strip()
+        safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", safe_name).rstrip(". ")
         if not safe_name or safe_name in (".", ".."):
             raise ValueError("Invalid file name")
+        stem, extension = os.path.splitext(safe_name)
+        if stem.upper() in {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{number}" for number in range(1, 10)),
+            *(f"LPT{number}" for number in range(1, 10)),
+        }:
+            stem = f"_{stem}"
+        extension = extension[:20]
+        stem = stem[:200]
+        safe_name = f"{stem}{extension}"
         if len(content) > 25 * 1024 * 1024:
             raise ValueError("Files must be 25 MB or smaller")
-        stored_name = f"{uuid.uuid4().hex}{Path(safe_name).suffix[:20]}"
+        if document_type == "resume" and rename_cv:
+            settings = self.get_settings()
+            if (
+                "full_name" in settings["name_order"].split(",")
+                and not settings["full_name"]
+            ):
+                raise ValueError("Set your full name in Settings before renaming a CV")
+            safe_name = self.formatted_resume_name(
+                settings, settings["full_name"], job["company"], job["title"], safe_name
+            )
+        stored_name = f"{uuid.uuid4().hex}{Path(safe_name).suffix}"
         folder = self.files_root / str(job_id)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / stored_name).write_bytes(content)
+        file_stem, file_extension = os.path.splitext(safe_name)
+        index = 1
+        while True:
+            disk_name = safe_name if index == 1 else f"{file_stem} ({index}){file_extension}"
+            path = folder / disk_name
+            try:
+                with path.open("xb") as stored_file:
+                    stored_file.write(content)
+                break
+            except FileExistsError:
+                index += 1
+        safe_name = disk_name
         try:
             with self.connect() as db:
                 cursor = db.execute(
                     """
-                    INSERT INTO documents (job_id, original_name, stored_name, uploaded_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO documents
+                        (job_id, original_name, stored_name, document_type, disk_name, uploaded_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (job_id, safe_name, stored_name, self.now()),
+                    (job_id, safe_name, stored_name, document_type, disk_name, self.now()),
                 )
                 return dict(db.execute(
-                    "SELECT id, original_name, uploaded_at FROM documents WHERE id = ?",
+                    "SELECT id, original_name, document_type, uploaded_at FROM documents WHERE id = ?",
                     (cursor.lastrowid,),
                 ).fetchone())
         except Exception:
-            (folder / stored_name).unlink(missing_ok=True)
+            path.unlink(missing_ok=True)
             raise
+
+    @staticmethod
+    def safe_filename_component(value):
+        cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(value))
+        cleaned = re.sub(r"\s+", " ", cleaned).strip().rstrip(". ")[:60].rstrip(". ")
+        if cleaned.upper() in {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{number}" for number in range(1, 10)),
+            *(f"LPT{number}" for number in range(1, 10)),
+        }:
+            cleaned = f"_{cleaned}"
+        return cleaned
+
+    @classmethod
+    def formatted_resume_name(cls, settings, full_name, company, position, source_name):
+        space_replacement = settings["space_replacement"]
+
+        def format_component(value):
+            component = cls.safe_filename_component(value)
+            return component.replace(" ", space_replacement) if space_replacement else component
+
+        components = {
+            "full_name": format_component(full_name),
+            "company": format_component(company),
+            "position": format_component(position),
+            "suffix": format_component(settings["suffix"]),
+        }
+        name_parts = [
+            components[key] for key in settings["name_order"].split(",") if components[key]
+        ]
+        extension = Path(source_name).suffix[:20]
+        filename = settings["separator"].join(name_parts)
+        if not filename:
+            raise ValueError("The CV filename format produced an empty name")
+        return f"{filename[:200]}{extension}"
 
     def job_documents_folder(self, job_id):
         if not self.one("SELECT id FROM jobs WHERE id = ?", (job_id,)):
@@ -473,7 +694,8 @@ class Store:
         )
         if not row:
             return None
-        path = self.files_root / str(row["owner_job"]) / row["stored_name"]
+        disk_name = row["disk_name"] or row["stored_name"]
+        path = self.files_root / str(row["owner_job"]) / disk_name
         if not path.is_file():
             raise FileNotFoundError(f"Stored file is missing: {row['original_name']}")
         return dict(row), path
@@ -481,13 +703,13 @@ class Store:
     def delete_document(self, job_id, document_id):
         with self.connect() as db:
             row = db.execute(
-                "SELECT stored_name FROM documents WHERE id = ? AND job_id = ?",
+                "SELECT stored_name, disk_name FROM documents WHERE id = ? AND job_id = ?",
                 (document_id, job_id),
             ).fetchone()
             if not row:
                 return False
             db.execute("DELETE FROM documents WHERE id = ?", (document_id,))
-        path = self.files_root / str(job_id) / row["stored_name"]
+        path = self.files_root / str(job_id) / (row["disk_name"] or row["stored_name"])
         if path.exists():
             path.unlink()
         return True

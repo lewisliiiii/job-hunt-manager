@@ -135,6 +135,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"stage": store.create_stage(
                 data.get("name"), data.get("expiry_days", 120)
             )}, 201)
+        if method == "GET" and path == "/api/settings":
+            return self.send_json({"settings": store.get_settings()})
+        if method == "PATCH" and path == "/api/settings":
+            return self.send_json({"settings": store.update_settings(self.read_json())})
         match = re.fullmatch(r"/api/stages/(\d+)", path)
         if match and method == "PATCH":
             stage = store.update_stage(int(match.group(1)), self.read_json())
@@ -229,22 +233,39 @@ class Handler(BaseHTTPRequestHandler):
         message = BytesParser(policy=policy.default).parsebytes(
             ("MIME-Version: 1.0\r\nContent-Type: " + content_type + "\r\n\r\n").encode("ascii") + body
         )
+        fields = {}
+        file_part = None
         for part in message.iter_parts():
-            if part.get_content_disposition() != "form-data" or part.get_param("name", header="content-disposition") != "file":
+            if part.get_content_disposition() != "form-data":
                 continue
-            filename = part.get_filename()
-            if not filename:
-                raise RequestError(400, "Choose a file to upload")
-            try:
-                document = store.add_document(job_id, filename, part.get_payload(decode=True) or b"")
-            except OSError as error:
-                self.log_error("Document file storage failed: %s", error)
-                raise RequestError(500, f"Could not write document to local storage: {error}")
-            except sqlite3.Error as error:
-                traceback.print_exc()
-                raise RequestError(500, f"Could not save document record to the database: {error}")
-            return self.send_json({"document": document}, 201)
-        raise RequestError(400, "No file was included")
+            name = part.get_param("name", header="content-disposition")
+            if name == "file":
+                file_part = part
+            elif name in ("document_type", "rename_cv"):
+                try:
+                    fields[name] = part.get_content()
+                except (LookupError, UnicodeDecodeError) as error:
+                    raise RequestError(400, f"Invalid upload field {name}: {error}")
+        if not file_part or not file_part.get_filename():
+            raise RequestError(400, "Choose a file to upload")
+        rename_value = fields.get("rename_cv", "false")
+        if rename_value not in ("true", "false"):
+            raise RequestError(400, "CV rename option must be true or false")
+        try:
+            document = store.add_document(
+                job_id,
+                file_part.get_filename(),
+                file_part.get_payload(decode=True) or b"",
+                document_type=fields.get("document_type", "other"),
+                rename_cv=rename_value == "true",
+            )
+        except OSError as error:
+            self.log_error("Document file storage failed: %s", error)
+            raise RequestError(500, f"Could not write document to local storage: {error}")
+        except sqlite3.Error as error:
+            traceback.print_exc()
+            raise RequestError(500, f"Could not save document record to the database: {error}")
+        return self.send_json({"document": document}, 201)
 
     def open_document_folder(self, job_id):
         try:

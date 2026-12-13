@@ -19,6 +19,7 @@
       <nav class="main-nav" aria-label="主選單">
         <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span>總覽</button>
         <button class="nav-link" data-page="jobs"><span class="nav-icon">▤</span>所有職位</button>
+        <button class="nav-link" data-page="settings"><span class="nav-icon">⚙</span>設定</button>
       </nav>
       <div class="stage-section">
         <div class="side-label">求職階段</div>
@@ -44,6 +45,7 @@
       <section id="dashboard-page" class="page"></section>
       <section id="jobs-page" class="page" hidden></section>
       <section id="job-page" class="page job-page" hidden></section>
+      <section id="settings-page" class="page" hidden></section>
     </main>
   </div>
 
@@ -60,6 +62,19 @@
         <button type="button" class="secondary-button" id="choose-file">選擇檔案</button>
         <span class="empty-inline" id="selected-file">尚未選擇檔案</span>
         <input class="upload-input" name="file" type="file" id="document-file" required>
+      </div>
+      <label class="upload-type-label">文件類型
+        <select name="document_type" id="document-type" required>
+          <option value="">請選擇文件類型</option>
+          <option value="resume">履歷</option>
+          <option value="other">其他</option>
+        </select>
+      </label>
+      <div id="resume-options" class="resume-options" hidden>
+        <label class="setting-toggle"><input type="checkbox" id="rename-cv">上傳時按設定格式重新命名履歷</label>
+        <div id="resume-filename-preview" class="filename-preview" hidden></div>
+        <p id="resume-name-required" class="form-hint" hidden>請先在「設定 → 履歷檔名設定」輸入全名，才能使用重新命名。</p>
+        <p class="form-hint">預設開關和命名格式可在「設定 → 履歷檔名設定」修改。</p>
       </div>
       <p class="form-hint">支援各類文件，每個檔案上限 25 MB。</p>
       <p id="document-error" class="document-error" role="alert" hidden></p>
