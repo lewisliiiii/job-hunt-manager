@@ -80,6 +80,8 @@ class Store:
                     title TEXT NOT NULL,
                     details TEXT NOT NULL DEFAULT '',
                     event_date TEXT,
+                    interview_time TEXT,
+                    interview_format TEXT NOT NULL DEFAULT '',
                     sent_on TEXT,
                     due_date TEXT,
                     created_at TEXT NOT NULL
@@ -95,6 +97,15 @@ class Store:
                 CREATE INDEX IF NOT EXISTS documents_job_idx ON documents(job_id);
                 """
             )
+            event_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(events)").fetchall()
+            }
+            if "interview_time" not in event_columns:
+                db.execute("ALTER TABLE events ADD COLUMN interview_time TEXT")
+            if "interview_format" not in event_columns:
+                db.execute(
+                    "ALTER TABLE events ADD COLUMN interview_format TEXT NOT NULL DEFAULT ''"
+                )
             if not db.execute("SELECT 1 FROM stages LIMIT 1").fetchone():
                 db.execute(
                     "INSERT INTO stages (name, expiry_days, created_at) VALUES (?, ?, ?)",
@@ -199,6 +210,18 @@ class Store:
             return date.fromisoformat(value).isoformat()
         except (TypeError, ValueError):
             raise ValueError(f"{label} must be a valid date")
+
+    @staticmethod
+    def valid_time(value, optional=False):
+        if value in (None, "") and optional:
+            return None
+        try:
+            parsed = datetime.strptime(value, "%H:%M")
+        except (TypeError, ValueError):
+            raise ValueError("Interview time must be a valid time")
+        if parsed.strftime("%H:%M") != value:
+            raise ValueError("Interview time must use HH:MM format")
+        return value
 
     def create_job(self, data):
         stage_id = int(data.get("stage_id", 0))
@@ -370,6 +393,10 @@ class Store:
         title = self.required_text(data.get("title"), "Event title")
         details = str(data.get("details") or "").strip()
         event_date = self.valid_date(data.get("event_date"), "Interview date", optional=True)
+        interview_time = self.valid_time(data.get("interview_time"), optional=True)
+        interview_format = str(data.get("interview_format") or "").strip()
+        if len(interview_format) > 120:
+            raise ValueError("Interview format must be 120 characters or fewer")
         sent_on = self.valid_date(data.get("sent_on"), "Test sent date", optional=True)
         due_date = self.valid_date(data.get("due_date"), "Test due date", optional=True)
         if kind == "interview" and not event_date:
@@ -381,10 +408,16 @@ class Store:
         with self.connect() as db:
             cursor = db.execute(
                 """
-                INSERT INTO events (job_id, kind, title, details, event_date, sent_on, due_date, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO events (
+                    job_id, kind, title, details, event_date, interview_time,
+                    interview_format, sent_on, due_date, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (job_id, kind, title, details, event_date, sent_on, due_date, self.now()),
+                (
+                    job_id, kind, title, details, event_date, interview_time,
+                    interview_format, sent_on, due_date, self.now(),
+                ),
             )
             return dict(db.execute("SELECT * FROM events WHERE id = ?", (cursor.lastrowid,)).fetchone())
 

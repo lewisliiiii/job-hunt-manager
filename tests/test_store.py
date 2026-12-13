@@ -1,6 +1,8 @@
+import sqlite3
 import tempfile
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from store import Store
 
 
@@ -94,6 +96,67 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(detail["documents"][0]["id"], document["id"])
         self.assertEqual(path.read_bytes(), b"sample CV")
         self.assertEqual(stored_document["original_name"], "resume.txt")
+
+    def test_interview_event_stores_time_and_custom_format(self):
+        job = self.create_job()
+
+        event = self.store.add_event(job["id"], {
+            "kind": "interview",
+            "title": "First round",
+            "event_date": date.today().isoformat(),
+            "interview_time": "14:30",
+            "interview_format": "One Way Interview",
+        })
+
+        saved = self.store.get_job(job["id"])["events"][0]
+        self.assertEqual(saved["id"], event["id"])
+        self.assertEqual(saved["interview_time"], "14:30")
+        self.assertEqual(saved["interview_format"], "One Way Interview")
+
+    def test_interview_time_must_use_valid_hh_mm_format(self):
+        job = self.create_job()
+        for invalid_time in ("25:00", "9:30", "14:30:00"):
+            with self.subTest(interview_time=invalid_time):
+                with self.assertRaisesRegex(ValueError, "valid time|HH:MM"):
+                    self.store.add_event(job["id"], {
+                        "kind": "interview",
+                        "title": "First round",
+                        "event_date": date.today().isoformat(),
+                        "interview_time": invalid_time,
+                    })
+
+    def test_existing_database_gains_interview_fields_on_initialization(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            database = sqlite3.connect(Path(temporary) / "jobs.sqlite3")
+            database.execute(
+                """
+                CREATE TABLE events (
+                    id INTEGER PRIMARY KEY,
+                    job_id INTEGER NOT NULL,
+                    kind TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    details TEXT NOT NULL DEFAULT '',
+                    event_date TEXT,
+                    sent_on TEXT,
+                    due_date TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            database.commit()
+            database.close()
+
+            Store(temporary)
+
+            migrated = sqlite3.connect(Path(temporary) / "jobs.sqlite3")
+            try:
+                columns = {
+                    row[1] for row in migrated.execute("PRAGMA table_info(events)")
+                }
+            finally:
+                migrated.close()
+            self.assertIn("interview_time", columns)
+            self.assertIn("interview_format", columns)
 
     def test_job_documents_folder_is_created_for_existing_job_only(self):
         job = self.create_job()

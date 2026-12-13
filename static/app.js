@@ -164,7 +164,7 @@ function renderDashboard(dashboard) {
       <div class="upcoming-row" data-open-job="${event.job_id}" tabindex="0" role="button">
         <div class="date-block"><div class="date-month">${date.month}</div><div class="date-day">${date.day}</div></div>
         <div class="row-main"><div class="row-title">${escapeHtml(event.title)}</div>
-          <div class="row-meta">${escapeHtml(event.company)} · ${escapeHtml(event.job_title)}${event.kind === "test" && event.sent_on ? ` · 發出 ${formatDate(event.sent_on, { month: "short", day: "numeric" })}` : ""}</div></div>
+          <div class="row-meta">${escapeHtml(event.company)} · ${escapeHtml(event.job_title)}${event.kind === "interview" && event.interview_time ? ` · ${escapeHtml(event.interview_time)}` : ""}${event.kind === "interview" && event.interview_format ? ` · ${escapeHtml(event.interview_format)}` : ""}${event.kind === "test" && event.sent_on ? ` · 發出 ${formatDate(event.sent_on, { month: "short", day: "numeric" })}` : ""}</div></div>
         <span class="type-tag ${event.kind === "test" ? "test" : ""}">${tag}</span>
       </div>`;
   }).join("") : `<div class="empty-state"><div class="empty-icon">◷</div>暫時沒有即將到來的面試或測驗限期。<br>在職位記錄加入日期後會顯示在這裡。</div>`;
@@ -390,11 +390,11 @@ function renderEvents(events) {
   if (!events.length) return `<div class="empty-inline">尚未加入面試或測驗。</div>`;
   return events.map((event) => {
     const dates = event.kind === "interview"
-      ? `面試日期：${formatDate(event.event_date)}`
+      ? `${formatDate(event.event_date)}${event.interview_time ? ` · ${event.interview_time}` : ""}${event.interview_format ? ` · ${event.interview_format}` : ""}`
       : `發出：${formatDate(event.sent_on)}　截止：${formatDate(event.due_date)}`;
     return `<article class="detail-item">
       <div class="detail-item-top"><div class="detail-item-title">${escapeHtml(event.title)} <span class="type-tag ${event.kind === "test" ? "test" : ""}">${event.kind === "interview" ? "面試" : "測驗"}</span></div><button class="mini-action" data-delete-event="${event.id}" aria-label="刪除評估日期">刪除</button></div>
-      <div class="detail-item-meta">${escapeHtml(dates)}${event.details ? `\n${escapeHtml(event.details)}` : ""}</div></article>`;
+      <div class="detail-item-meta">${escapeHtml(dates)}</div>${event.details ? `<div class="detail-item-meta">${escapeHtml(event.details)}</div>` : ""}</article>`;
   }).join("");
 }
 
@@ -453,6 +453,7 @@ async function openJob(jobId = null) {
             <label>類型<select name="kind"><option value="interview">面試</option><option value="test">Take-home test</option></select></label>
             <label>項目名稱<input name="title" required maxlength="160" placeholder="例如：第一輪面試"></label>
             <div class="inline-form-row" id="event-dates"></div>
+            <div id="event-format"></div>
             <label>資訊 / 備註<textarea name="details" maxlength="3000" placeholder="面試形式、測驗說明等"></textarea></label>
             <button type="submit" class="primary-button">新增日期</button>
           </form>
@@ -495,8 +496,29 @@ function updateEventFields() {
   const kind = form.elements.kind.value;
   const dates = $("#event-dates");
   dates.innerHTML = kind === "interview"
-    ? `<label>面試日期<input name="event_date" type="date" required></label><span></span>`
+    ? `<label>面試日期<input name="event_date" type="date" required></label><label>面試時間<input name="interview_time" type="time"></label>`
     : `<label>測驗發出日期<input name="sent_on" type="date"></label><label>測驗截止日期<input name="due_date" type="date"></label>`;
+  $("#event-format").innerHTML = kind === "interview"
+    ? `<label>面試形式／類型<select name="interview_format" required>
+        <option value="">請選擇</option>
+        <option value="實體面試">實體面試</option><option value="視像面試">視像面試</option><option value="電話面試">電話面試</option>
+        <option value="APT Test">APT Test</option><option value="One Way Interview">One Way Interview</option>
+        <option value="Coding Interview">Coding Interview</option><option value="Group Interview">Group Interview</option>
+        <option value="other">其他</option>
+      </select></label>
+      <div id="other-interview-format" hidden><label>請輸入其他形式／類型<input name="interview_format_other" maxlength="120" placeholder="輸入面試形式或類型"></label></div>`
+    : "";
+  updateOtherInterviewFormat();
+}
+
+function updateOtherInterviewFormat() {
+  const form = $("#event-form");
+  if (!form) return;
+  const otherField = $("#other-interview-format", form);
+  if (!otherField) return;
+  const showOther = form.elements.interview_format.value === "other";
+  otherField.hidden = !showOther;
+  form.elements.interview_format_other.required = showOther;
 }
 
 function openDocumentDialog() {
@@ -580,10 +602,15 @@ function bindJobDialog(job) {
   });
   $("#event-form")?.addEventListener("change", (event) => {
     if (event.target.name === "kind") updateEventFields();
+    if (event.target.name === "interview_format") updateOtherInterviewFormat();
   });
   $("#event-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+    if (data.kind === "interview" && data.interview_format === "other") {
+      data.interview_format = data.interview_format_other.trim();
+    }
+    delete data.interview_format_other;
     try {
       await api(`/api/jobs/${job.id}/events`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
