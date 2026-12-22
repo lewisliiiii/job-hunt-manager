@@ -72,13 +72,24 @@ async function api(path, options = {}) {
   return result;
 }
 
+function hideNotice() {
+  clearTimeout(state.noticeTimer);
+  state.noticeTimer = null;
+  const notice = $("#notice");
+  notice.hidden = true;
+}
+
 function showNotice(message, isError = false) {
   const notice = $("#notice");
-  notice.textContent = message;
+  const text = $("#notice-text");
+  const closeButton = $("#notice-close");
+  text.textContent = message;
   notice.classList.toggle("error", isError);
+  notice.setAttribute("role", isError ? "alert" : "status");
+  closeButton.hidden = !isError;
   notice.hidden = false;
   clearTimeout(state.noticeTimer);
-  state.noticeTimer = setTimeout(() => { notice.hidden = true; }, 4800);
+  state.noticeTimer = isError ? null : setTimeout(hideNotice, 4800);
 }
 
 function setPage(page) {
@@ -1048,6 +1059,7 @@ async function initialize() {
       openJob(Number(row.dataset.openJob)).catch((error) => showNotice(error.message, true));
     }
   });
+  $("#notice-close").addEventListener("click", hideNotice);
   $$(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
   $("#add-job").addEventListener("click", () => openJob().catch((error) => showNotice(error.message, true)));
   $("#new-stage").addEventListener("click", () => openStageDialog());

@@ -279,14 +279,39 @@ h2 {
 .danger-button:hover { background: rgba(235, 87, 87, 0.14); }
 
 .notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   margin: -10px 0 20px;
   border: 1px solid var(--warn-border);
   border-radius: 6px;
-  padding: 10px 14px;
+  padding: 10px 12px 10px 14px;
   color: var(--warn-text);
   background: var(--warn-bg);
   font-size: 13px;
+  line-height: 1.5;
 }
+.notice[hidden] { display: none; }
+.notice-text { min-width: 0; flex: 1; }
+.notice-close {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  display: grid;
+  place-items: center;
+  margin: -2px -2px -2px 0;
+  border: 0;
+  border-radius: 4px;
+  color: currentColor;
+  background: transparent;
+  opacity: 0.72;
+}
+.notice-close:hover {
+  opacity: 1;
+  background: rgba(55, 53, 47, 0.08);
+}
+.notice-close[hidden] { display: none; }
 .notice.error {
   border-color: var(--danger-border);
   color: var(--danger);
