@@ -179,7 +179,7 @@ async function loadSettings() {
   state.settings = result.settings;
 }
 
-async function refresh() {
+async function refresh({ background = false } = {}) {
   if (!state.stageId) return;
   const [jobsResult, dashboard] = await Promise.all([
     api(`/api/jobs${stageQuery()}`),
@@ -188,6 +188,7 @@ async function refresh() {
   state.jobs = jobsResult.jobs;
   $("#today-label").textContent = `${currentStage().name} · ${formatDate(localDateIso(), { month: "long", day: "numeric", year: "numeric" })}`;
   renderDashboard(dashboard);
+  if (background && $(".job-actions[open], #job-filter-dropdown[open]")) return;
   renderJobs();
 }
 
@@ -1143,8 +1144,9 @@ async function initialize() {
     await loadSettings();
     await refresh();
     window.setInterval(() => {
-      if (!document.hidden && !$("#job-dialog").open) {
-        refresh().catch((error) => showNotice(error.message, true));
+      const hasOpenMenu = Boolean($(".job-actions[open], #job-filter-dropdown[open]"));
+      if (!document.hidden && !$("#job-dialog").open && !hasOpenMenu) {
+        refresh({ background: true }).catch((error) => showNotice(error.message, true));
       }
     }, 60000);
   } catch (error) {
