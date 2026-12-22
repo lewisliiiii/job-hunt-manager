@@ -30,6 +30,9 @@
   --danger: #b43c3c;
   --danger-bg: rgba(235, 87, 87, 0.08);
   --danger-border: rgba(235, 87, 87, 0.24);
+  --success-text: #2c6a4a;
+  --success-bg: #edf3ec;
+  --success-border: rgba(44, 106, 74, 0.20);
   --warn-text: #8a6116;
   --warn-bg: #fbf3db;
   --warn-border: rgba(189, 139, 36, 0.22);
@@ -312,6 +315,11 @@ h2 {
   background: rgba(55, 53, 47, 0.08);
 }
 .notice-close[hidden] { display: none; }
+.notice.success {
+  border-color: var(--success-border);
+  color: var(--success-text);
+  background: var(--success-bg);
+}
 .notice.error {
   border-color: var(--danger-border);
   color: var(--danger);

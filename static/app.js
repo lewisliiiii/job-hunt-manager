@@ -85,6 +85,7 @@ function showNotice(message, isError = false) {
   const closeButton = $("#notice-close");
   text.textContent = message;
   notice.classList.toggle("error", isError);
+  notice.classList.toggle("success", !isError);
   notice.setAttribute("role", isError ? "alert" : "status");
   closeButton.hidden = !isError;
   notice.hidden = false;
