@@ -15,7 +15,7 @@ const state = {
   settings: null,
   currentJob: null,
   page: "dashboard",
-  jobFilter: "all",
+  jobFilters: [],
   editingJobId: null,
   editingStageId: null,
   activeField: null,
@@ -43,6 +43,7 @@ const ICONS = {
   checkCircle: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M5.75 8.25L7.25 9.75l3-3.25"/></svg>`,
   more: `<svg class="icon-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>`,
   grip: `<svg class="icon-xs" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></svg>`,
+  chevronDown: `<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -451,17 +452,34 @@ function renderDashboard(dashboard) {
     </div>`;
 }
 
+function resolveMetricFilter(key) {
+  if (key === "applied_any") return Object.keys(STATUS_LABELS).filter((status) => status !== "saved");
+  if (key === "responses") return ["interviewing", "offer", "rejected"];
+  return STATUS_LABELS[key] ? [key] : [];
+}
+
+function clearJobFilters() {
+  state.jobFilters = [];
+  const searchInput = $("#job-search");
+  if (searchInput) searchInput.value = "";
+  const dropdown = $("#job-filter-dropdown");
+  if (dropdown) dropdown.open = false;
+  renderJobs();
+}
+
 function renderJobs() {
   const search = ($("#job-search")?.value || "").trim().toLocaleLowerCase();
-  const filter = state.jobFilter;
+  const selectedFilters = state.jobFilters;
+  const hasFilters = Boolean(search) || selectedFilters.length > 0;
+  const statusCounts = state.jobs.reduce((acc, job) => {
+    acc[job.status] = (acc[job.status] || 0) + 1;
+    return acc;
+  }, {});
   const filtered = state.jobs.filter((job) => {
     const matchesText = !search || [job.company, job.title, job.platform].some((value) =>
       String(value || "").toLocaleLowerCase().includes(search)
     );
-    const matchesStatus = filter === "all"
-      || (filter === "applied_any" && job.status !== "saved")
-      || (filter === "responses" && ["interviewing", "offer", "rejected"].includes(job.status))
-      || job.status === filter;
+    const matchesStatus = !selectedFilters.length || selectedFilters.includes(job.status);
     return matchesText && matchesStatus;
   });
   const rows = filtered.length ? filtered.map((job) => `
@@ -480,21 +498,61 @@ function renderJobs() {
   if (!$("#job-search", page)) {
     page.innerHTML = `
       <div class="jobs-toolbar"><span class="jobs-count" id="jobs-count"></span><div class="jobs-controls">
+        <button type="button" id="clear-job-filters" class="text-button clear-filters-button" hidden>清除篩選</button>
         <input id="job-search" class="search-input" type="search" placeholder="搜尋公司、職位或招聘平台" aria-label="搜尋職位">
-        <select id="job-filter" class="filter-select" aria-label="按狀態篩選">
-          <option value="all">所有狀態</option>
-          <option value="applied_any">已申請職位</option>
-          <option value="responses">已收到回覆</option>
-          ${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}">${label}</option>`).join("")}
-        </select></div></div>
+        <details id="job-filter-dropdown" class="filter-dropdown">
+          <summary class="filter-trigger" aria-label="按狀態篩選">
+            <span id="job-filter-label">所有狀態</span>
+            ${ICONS.chevronDown}
+          </summary>
+          <div class="filter-menu" role="group" aria-label="篩選狀態">
+            ${Object.entries(STATUS_LABELS).map(([key, label]) => `
+              <label class="filter-option">
+                <input type="checkbox" value="${key}" data-status-checkbox>
+                <span class="filter-option-label">${label}</span>
+                <span class="filter-option-count" data-status-count="${key}">0</span>
+              </label>`).join("")}
+            <div class="filter-menu-footer">
+              <button type="button" id="clear-status-filter" class="text-button" disabled>清除勾選</button>
+            </div>
+          </div>
+        </details></div></div>
       <div class="jobs-table-wrap"><table class="jobs-table"><thead><tr><th>公司 / 職位</th><th>招聘平台</th><th>申請日期</th><th>進度</th><th>評估日期</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="jobs-body"></tbody></table></div>`;
     $("#job-search", page).addEventListener("input", renderJobs);
-    $("#job-filter", page).addEventListener("change", (event) => {
-      state.jobFilter = event.target.value;
+    const dropdown = $("#job-filter-dropdown", page);
+    dropdown.addEventListener("change", (event) => {
+      if (!event.target.matches("[data-status-checkbox]")) return;
+      state.jobFilters = $$("[data-status-checkbox]:checked", dropdown).map((input) => input.value);
       renderJobs();
     });
+    dropdown.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && dropdown.open) {
+        dropdown.open = false;
+        $("summary", dropdown).focus();
+      }
+    });
+    $("#clear-status-filter", page).addEventListener("click", () => {
+      state.jobFilters = [];
+      renderJobs();
+    });
+    $("#clear-job-filters", page).addEventListener("click", clearJobFilters);
   }
-  $("#job-filter", page).value = filter;
+  const filterLabel = selectedFilters.length === 0
+    ? "所有狀態"
+    : selectedFilters.length === 1
+      ? STATUS_LABELS[selectedFilters[0]] || "狀態 (1)"
+      : `狀態 (${selectedFilters.length})`;
+  $("#job-filter-label", page).textContent = filterLabel;
+  $("#job-filter-dropdown", page).classList.toggle("is-active", selectedFilters.length > 0);
+  $$("[data-status-checkbox]", page).forEach((checkbox) => {
+    checkbox.checked = selectedFilters.includes(checkbox.value);
+  });
+  Object.keys(STATUS_LABELS).forEach((key) => {
+    const countEl = $(`[data-status-count="${key}"]`, page);
+    if (countEl) countEl.textContent = String(statusCounts[key] || 0);
+  });
+  $("#clear-status-filter", page).disabled = selectedFilters.length === 0;
+  $("#clear-job-filters", page).hidden = !hasFilters;
   $("#jobs-count").textContent = `${filtered.length} / ${state.jobs.length} 個職位`;
   $("#jobs-body").innerHTML = rows;
 }
@@ -949,7 +1007,7 @@ async function saveStage(event) {
 }
 
 async function handleClick(event) {
-  $$(".job-actions[open]").forEach((menu) => {
+  $$(".job-actions[open], #job-filter-dropdown[open]").forEach((menu) => {
     if (!menu.contains(event.target)) menu.open = false;
   });
   const closeJob = event.target.closest("[data-close-job]");
@@ -976,7 +1034,7 @@ async function handleClick(event) {
   }
   const metric = event.target.closest("[data-job-filter]");
   if (metric) {
-    state.jobFilter = metric.dataset.jobFilter;
+    state.jobFilters = resolveMetricFilter(metric.dataset.jobFilter);
     setPage("jobs");
     renderJobs();
     return;
