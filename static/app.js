@@ -32,6 +32,19 @@ const FILENAME_COMPONENTS = [
   ["suffix", "自訂文字"],
 ];
 
+const ICONS = {
+  plus: `<svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg>`,
+  close: `<svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>`,
+  arrowLeft: `<svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg>`,
+  external: `<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-2a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-2M9.5 3.5h3v3M12.5 3.5L7.5 8.5"/></svg>`,
+  send: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2L7.25 8.75M14 2l-4.25 12-2.5-5.25L2 6.25 14 2z"/></svg>`,
+  inbox: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.25V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v5.25M2.5 9.25h3l1.25 2h2.5l1.25-2h3M2.5 9.25V12a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9.25"/></svg>`,
+  clock: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.25l2 1.25"/></svg>`,
+  checkCircle: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M5.75 8.25L7.25 9.75l3-3.25"/></svg>`,
+  more: `<svg class="icon-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>`,
+  grip: `<svg class="icon-xs" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></svg>`,
+};
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -311,7 +324,7 @@ function renderComponentBuilder(form) {
   const available = FILENAME_COMPONENTS.filter(([key]) => !included.includes(key));
   const button = (key, zone) => {
     const label = FILENAME_COMPONENTS.find(([component]) => component === key)[1];
-    return `<button type="button" class="component-chip" draggable="true" data-filename-component="${key}" aria-label="${zone === "included" ? "點擊移出" : "點擊加入"}：${label}">${label}<span aria-hidden="true">⠿</span></button>`;
+    return `<button type="button" class="component-chip" draggable="true" data-filename-component="${key}" aria-label="${zone === "included" ? "點擊移出" : "點擊加入"}：${label}">${label}<span aria-hidden="true">${ICONS.grip}</span></button>`;
   };
   const list = (items, zone, emptyText) => `<div class="component-dropzone ${zone === "included" ? "component-included" : "component-available"}" data-component-zone="${zone}">
     ${items.map(([key]) => button(key, zone)).join("") || `<span class="component-empty">${emptyText}</span>`}
@@ -377,16 +390,18 @@ async function saveSettings(event) {
 function renderDashboard(dashboard) {
   const stats = dashboard.stats;
   const metrics = [
-    { label: "已申請職位", value: stats.applied, foot: `${stats.total} 個職位記錄`, icon: "↗", color: "#5c47c4", soft: "#f0edfc" },
-    { label: "已收到回覆", value: stats.responses, foot: "包括面試、Offer 及拒絕", icon: "✉", color: "#3d79a2", soft: "#edf5fa" },
-    { label: "面試中", value: state.jobs.filter((job) => job.status === "interviewing").length, foot: "目前進行中的面試", icon: "◷", color: "#bd7b28", soft: "#fff5e9" },
-    { label: "已獲 Offer", value: stats.offers, foot: "此求職階段的 Offer", icon: "✦", color: "#21865b", soft: "#eaf7f0" },
+    { label: "已申請職位", value: stats.applied, foot: `${stats.total} 個職位記錄`, icon: ICONS.send },
+    { label: "已收到回覆", value: stats.responses, foot: "包括面試、Offer 及拒絕", icon: ICONS.inbox },
+    { label: "面試中", value: state.jobs.filter((job) => job.status === "interviewing").length, foot: "目前進行中的面試", icon: ICONS.clock },
+    { label: "已獲 Offer", value: stats.offers, foot: "此求職階段的 Offer", icon: ICONS.checkCircle },
   ];
   const metricFilters = ["applied_any", "responses", "interviewing", "offer"];
   const metricHtml = metrics.map((item, index) => `
-    <button type="button" class="stat-card" data-job-filter="${metricFilters[index]}" aria-label="查看${item.label}：${item.value} 個職位" style="--accent:${item.color};--accent-soft:${item.soft}">
-      <span class="stat-icon">${item.icon}</span>
-      <div class="stat-label">${item.label}</div>
+    <button type="button" class="stat-card" data-job-filter="${metricFilters[index]}" aria-label="查看${item.label}：${item.value} 個職位">
+      <div class="stat-card-top">
+        <div class="stat-label">${item.label}</div>
+        <span class="stat-icon">${item.icon}</span>
+      </div>
       <div class="stat-value">${item.value}</div>
       <div class="stat-foot">${item.foot}</div>
     </button>`).join("");
@@ -401,14 +416,14 @@ function renderDashboard(dashboard) {
           <div class="row-meta">${escapeHtml(event.company)} · ${escapeHtml(event.job_title)}${event.kind === "interview" && event.interview_time ? ` · ${escapeHtml(event.interview_time)}` : ""}${event.kind === "interview" && event.interview_format ? ` · ${escapeHtml(event.interview_format)}` : ""}${event.kind === "test" && event.sent_on ? ` · 發出 ${formatDate(event.sent_on, { month: "short", day: "numeric" })}` : ""}</div></div>
         <span class="type-tag ${event.kind === "test" ? "test" : ""}">${tag}</span>
       </div>`;
-  }).join("") : `<div class="empty-state"><div class="empty-icon">◷</div>暫時沒有即將到來的面試或測驗限期。<br>在職位記錄加入日期後會顯示在這裡。</div>`;
+  }).join("") : `<div class="empty-state"><div class="empty-icon">${ICONS.clock}</div>暫時沒有即將到來的面試或測驗限期。<br>在職位記錄加入日期後會顯示在這裡。</div>`;
   const recent = [...state.jobs].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5);
   const recentHtml = recent.length ? recent.map((job) => `
     <div class="recent-row" data-open-job="${job.id}" tabindex="0" role="button">
       <div class="recent-company">${escapeHtml(job.company.slice(0, 1))}</div>
       <div class="row-main"><div class="row-title">${escapeHtml(job.company)}</div><div class="row-meta">${escapeHtml(job.title)} · ${job.applied_on ? `申請於 ${formatDate(job.applied_on, { month: "short", day: "numeric" })}` : "尚未申請"}</div></div>
       ${statusPill(job.status)}
-    </div>`).join("") : `<div class="empty-state"><div class="empty-icon">＋</div>新增第一個職位，開始追蹤申請進度。</div>`;
+    </div>`).join("") : `<div class="empty-state"><div class="empty-icon">${ICONS.plus}</div>新增第一個職位，開始追蹤申請進度。</div>`;
 
   $("#dashboard-page").innerHTML = `
     <div class="stats-grid">${metricHtml}</div>
@@ -418,7 +433,7 @@ function renderDashboard(dashboard) {
         <div class="panel-body">${upcomingHtml}</div>
       </section>
       <section class="panel">
-        <header class="panel-header"><div><div class="panel-heading"><h2>最近更新</h2></div><div class="panel-subtitle">此階段最近處理的職位</div></div><button class="panel-action" data-go-jobs>查看全部 →</button></header>
+        <header class="panel-header"><div><div class="panel-heading"><h2>最近更新</h2></div><div class="panel-subtitle">此階段最近處理的職位</div></div><button class="panel-action" data-go-jobs>查看全部</button></header>
         <div class="panel-body">${recentHtml}</div>
       </section>
     </div>`;
@@ -445,7 +460,7 @@ function renderJobs() {
       <td>${statusPill(job.status)}</td>
       <td>${job.event_count ? `${job.event_count} 項` : "—"}</td>
       <td class="job-actions-cell"><details class="job-actions" data-job-actions>
-        <summary aria-label="更多職位操作" title="更多操作">⋮</summary>
+        <summary aria-label="更多職位操作" title="更多操作">${ICONS.more}</summary>
         <div class="job-actions-menu"><button type="button" data-delete-job="${job.id}">刪除職位</button></div>
       </details></td>
     </tr>`).join("") : `<tr><td class="table-empty" colspan="6"><strong>${state.jobs.length ? "找不到符合條件的職位" : "這個階段尚未有職位"}</strong>${state.jobs.length ? "試試其他關鍵字或篩選條件。" : "新增職位記錄，即可整理申請進度與文件。"}</td></tr>`;
@@ -512,7 +527,7 @@ function renderFieldValue(job, field) {
   if (field === "applied_on") return job.applied_on ? escapeHtml(formatDate(job.applied_on)) : `<span class="field-empty">尚未設定</span>`;
   if (field === "url") {
     return job.url
-      ? `<a class="job-link" href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(job.url)} ↗</a>`
+      ? `<a class="job-link" href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer"><span>${escapeHtml(job.url)}</span>${ICONS.external}</a>`
       : `<span class="field-empty">尚未設定</span>`;
   }
   const value = job[field];
@@ -645,7 +660,7 @@ function renderHistory(history) {
     <div><div class="history-title">${escapeHtml(job.stage_name)} · ${escapeHtml(job.title)}</div>
       <div class="history-meta">${escapeHtml(STATUS_LABELS[job.status] || job.status)}${job.applied_on ? ` · 申請於 ${formatDate(job.applied_on)}` : ""}${job.platform ? ` · ${escapeHtml(job.platform)}` : ""}</div>
       ${job.notes ? `<div class="history-extra">${escapeHtml(job.notes)}</div>` : ""}
-      ${job.url ? `<div class="history-extra"><a class="job-link" href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer">查看招聘連結 ↗</a></div>` : ""}
+      ${job.url ? `<div class="history-extra"><a class="job-link" href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer"><span>查看招聘連結</span>${ICONS.external}</a></div>` : ""}
     </div><button class="secondary-button" data-open-job="${job.id}">開啟記錄</button>
     </article>`).join("");
 }
@@ -655,7 +670,7 @@ async function openJob(jobId = null) {
     const job = { status: "saved" };
     state.currentJob = job;
     $("#job-dialog-content").innerHTML = `<div class="dialog-content">
-      <header class="dialog-heading"><div><div class="eyebrow">${escapeHtml(currentStage().name)}</div><h2>新增職位</h2></div><button class="icon-button" data-close-job aria-label="關閉">×</button></header>
+      <header class="dialog-heading"><div><div class="eyebrow">${escapeHtml(currentStage().name)}</div><h2>新增職位</h2></div><button class="icon-button" data-close-job aria-label="關閉">${ICONS.close}</button></header>
       ${jobFormValues(job)}
     </div>`;
     $("#job-dialog").showModal();
@@ -674,7 +689,7 @@ async function openJob(jobId = null) {
   const content = $("#job-page");
   content.innerHTML = `<div class="job-detail-content">
     <header class="job-page-header">
-      <button type="button" class="back-button" data-back-to-jobs>← 返回${state.previousPage === "dashboard" ? "總覽" : "所有職位"}</button>
+      <button type="button" class="back-button" data-back-to-jobs>${ICONS.arrowLeft}<span>返回${state.previousPage === "dashboard" ? "總覽" : "所有職位"}</span></button>
       <div class="job-page-heading"><div class="eyebrow">${escapeHtml(currentStageName(job.stage_id))}</div><h2>${escapeHtml(job.company)} · ${escapeHtml(job.title)}</h2></div>
     </header>
     ${job.id && job.status === "expired" ? `<div class="notice" style="margin:0 0 15px">這筆申請超過「${escapeHtml(job.stage_name)}」設定的 ${job.expiry_days} 日仍未結案，因此已自動標記逾期失敗。若實際進度不同，請修改「申請進度」欄位。</div>` : ""}
@@ -692,9 +707,9 @@ async function openJob(jobId = null) {
             <button type="submit" class="primary-button">新增日期</button>
           </form>
         </section>
-        <section class="detail-section"><div class="detail-section-heading"><h3>職位文件<span class="section-count">${job.documents.length} 個檔案</span></h3><button type="button" class="secondary-button folder-button" id="open-document-folder">開啟資料夾 ↗</button></div>
+        <section class="detail-section"><div class="detail-section-heading"><h3>職位文件<span class="section-count">${job.documents.length} 個檔案</span></h3><button type="button" class="secondary-button folder-button" id="open-document-folder">開啟資料夾</button></div>
           <div class="detail-list" id="document-list">${renderDocuments(job.documents)}</div>
-          <button type="button" class="secondary-button add-document-button" data-add-document>＋ 新增文件</button>
+          <button type="button" class="secondary-button add-document-button" data-add-document>${ICONS.plus}<span>新增文件</span></button>
         </section>
         <section class="detail-section history-section"><h3>同公司過往申請<span class="section-count">其他階段</span></h3>
           <div class="detail-list" id="history-list"><div class="empty-inline">載入過往申請記錄中…</div></div>
