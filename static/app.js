@@ -463,20 +463,30 @@ function renderDashboard(dashboard) {
           <div class="row-meta">${escapeHtml(event.company)} · ${escapeHtml(event.job_title)}${event.kind === "interview" && event.interview_time ? ` · ${escapeHtml(event.interview_time)}` : ""}${event.kind === "interview" && event.interview_format ? ` · ${escapeHtml(event.interview_format)}` : ""}${event.kind === "test" && event.sent_on ? ` · 發出 ${formatDate(event.sent_on, { month: "short", day: "numeric" })}` : ""}</div></div>
         <span class="type-tag ${event.kind === "test" ? "test" : ""}">${tag}</span>
       </div>`;
-  }).join("") : `<div class="empty-state"><div class="empty-icon">${ICONS.clock}</div>暫時沒有即將到來的面試或測驗限期。<br>在職位記錄加入日期後會顯示在這裡。</div>`;
+  }).join("") : `<div class="empty-state">
+      <div class="empty-icon">${ICONS.clock}</div>
+      <div>暫時沒有即將到來的面試或測驗限期。${state.jobs.length ? "" : "<br>先新增職位，即可加入評估日期。"}</div>
+      <div class="empty-actions">${state.jobs.length
+        ? `<button type="button" class="secondary-button" data-open-assessment>${ICONS.plus}<span>新增評估</span></button>`
+        : `<button type="button" class="primary-button" data-new-job>${ICONS.plus}<span>新增第一個職位</span></button>`}</div>
+    </div>`;
   const recent = [...state.jobs].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5);
   const recentHtml = recent.length ? recent.map((job) => `
     <div class="recent-row" data-open-job="${job.id}" tabindex="0" role="button">
       <div class="recent-company">${escapeHtml(job.company.slice(0, 1))}</div>
       <div class="row-main"><div class="row-title">${escapeHtml(job.company)}</div><div class="row-meta">${escapeHtml(job.title)} · ${job.applied_on ? `申請於 ${formatDate(job.applied_on, { month: "short", day: "numeric" })}` : "尚未申請"}</div></div>
       ${statusPill(job.status)}
-    </div>`).join("") : `<div class="empty-state"><div class="empty-icon">${ICONS.plus}</div>新增第一個職位，開始追蹤申請進度。</div>`;
+    </div>`).join("") : `<div class="empty-state">
+      <div class="empty-icon">${ICONS.plus}</div>
+      <div>新增第一個職位，開始追蹤申請進度。</div>
+      <div class="empty-actions"><button type="button" class="primary-button" data-new-job>${ICONS.plus}<span>新增第一個職位</span></button></div>
+    </div>`;
 
   $("#dashboard-page").innerHTML = `
     <div class="stats-grid">${metricHtml}</div>
     <div class="dashboard-grid">
       <section class="panel">
-        <header class="panel-header"><div><div class="panel-heading"><h2>即將到來</h2><span class="count-pill">${upcoming.length}</span></div><div class="panel-subtitle">面試安排與測驗限期</div></div></header>
+        <header class="panel-header"><div><div class="panel-heading"><h2>即將到來</h2><span class="count-pill">${upcoming.length}</span></div><div class="panel-subtitle">面試安排與測驗限期</div></div><button type="button" class="panel-action" data-open-assessment ${state.jobs.length ? "" : "disabled"}>新增評估</button></header>
         <div class="panel-body">${upcomingHtml}</div>
       </section>
       <section class="panel">
@@ -531,7 +541,9 @@ function renderJobs() {
           <button type="button" class="danger-action" data-delete-job="${job.id}">刪除職位</button>
         </div>
       </details></td>
-    </tr>`).join("") : `<tr><td class="table-empty" colspan="6"><strong>${state.jobs.length ? "找不到符合條件的職位" : "這個階段尚未有職位"}</strong>${state.jobs.length ? "試試其他關鍵字或篩選條件。" : "新增職位記錄，即可整理申請進度與文件。"}</td></tr>`;
+    </tr>`).join("") : `<tr><td class="table-empty" colspan="6"><strong>${state.jobs.length ? "找不到符合條件的職位" : "這個階段尚未有職位"}</strong><div>${state.jobs.length ? "試試其他關鍵字或篩選條件。" : "新增職位記錄，即可整理申請進度與文件。"}</div><div class="table-empty-actions">${state.jobs.length
+      ? `<button type="button" class="secondary-button" data-clear-job-filters>清除搜尋與篩選</button>`
+      : `<button type="button" class="primary-button" data-new-job>${ICONS.plus}<span>新增第一個職位</span></button>`}</div></td></tr>`;
   const page = $("#jobs-page");
   if (!$("#job-search", page)) {
     page.innerHTML = `
@@ -813,8 +825,8 @@ async function openJob(jobId = null) {
           <form id="event-form" class="inline-form">
             <label>類型<select name="kind"><option value="interview">面試</option><option value="test">Take-home test</option></select></label>
             <label>項目名稱<input name="title" required maxlength="160" placeholder="例如：第一輪面試"></label>
-            <div class="inline-form-row" id="event-dates"></div>
-            <div id="event-format"></div>
+            <div class="inline-form-row" data-event-dates></div>
+            <div data-event-format></div>
             <label>資訊 / 備註<textarea name="details" maxlength="3000" placeholder="面試形式、測驗說明等"></textarea></label>
             <button type="submit" class="primary-button">新增日期</button>
           </form>
@@ -851,15 +863,16 @@ async function loadHistory(jobId) {
   }
 }
 
-function updateEventFields() {
-  const form = $("#event-form");
+function updateEventFormFields(form) {
   if (!form) return;
   const kind = form.elements.kind.value;
-  const dates = $("#event-dates");
+  const dates = $("[data-event-dates]", form);
+  const format = $("[data-event-format]", form);
+  if (!dates || !format) return;
   dates.innerHTML = kind === "interview"
     ? `<label>面試日期<input name="event_date" type="date" required></label><label>面試時間<input name="interview_time" type="time"></label>`
     : `<label>測驗發出日期<input name="sent_on" type="date"></label><label>測驗截止日期<input name="due_date" type="date"></label>`;
-  $("#event-format").innerHTML = kind === "interview"
+  format.innerHTML = kind === "interview"
     ? `<label>面試形式／類型<select name="interview_format" required>
         <option value="">請選擇</option>
         <option value="實體面試">實體面試</option><option value="視像面試">視像面試</option><option value="電話面試">電話面試</option>
@@ -867,19 +880,75 @@ function updateEventFields() {
         <option value="Coding Interview">Coding Interview</option><option value="Group Interview">Group Interview</option>
         <option value="other">其他</option>
       </select></label>
-      <div id="other-interview-format" hidden><label>請輸入其他形式／類型<input name="interview_format_other" maxlength="120" placeholder="輸入面試形式或類型"></label></div>`
+      <div data-other-interview-format hidden><label>請輸入其他形式／類型<input name="interview_format_other" maxlength="120" placeholder="輸入面試形式或類型"></label></div>`
     : "";
-  updateOtherInterviewFormat();
+  updateOtherInterviewFormat(form);
 }
 
-function updateOtherInterviewFormat() {
-  const form = $("#event-form");
+function updateOtherInterviewFormat(form = $("#event-form")) {
   if (!form) return;
-  const otherField = $("#other-interview-format", form);
+  const otherField = $("[data-other-interview-format]", form);
   if (!otherField) return;
   const showOther = form.elements.interview_format.value === "other";
   otherField.hidden = !showOther;
   form.elements.interview_format_other.required = showOther;
+}
+
+function updateEventFields() {
+  updateEventFormFields($("#event-form"));
+}
+
+function openAssessmentDialog() {
+  if (!state.jobs.length) {
+    showNotice("這個階段尚未有職位，請先新增職位後再加入評估。", true);
+    return;
+  }
+  const form = $("#assessment-form");
+  form.reset();
+  const select = $("#assessment-job-select");
+  select.innerHTML = state.jobs.map((job) => (
+    `<option value="${job.id}">${escapeHtml(job.company)} · ${escapeHtml(job.title)}</option>`
+  )).join("");
+  updateEventFormFields(form);
+  $("#assessment-dialog").showModal();
+  select.focus();
+}
+
+function bindAssessmentDialog() {
+  const form = $("#assessment-form");
+  form.addEventListener("change", (event) => {
+    if (event.target.name === "kind") updateEventFormFields(form);
+    if (event.target.name === "interview_format") updateOtherInterviewFormat(form);
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form).entries());
+    const jobId = data.job_id;
+    delete data.job_id;
+    if (!jobId) {
+      showNotice("請先選擇對應的職位。", true);
+      return;
+    }
+    if (data.kind === "interview" && data.interview_format === "other") {
+      data.interview_format = data.interview_format_other.trim();
+    }
+    delete data.interview_format_other;
+    try {
+      await api(`/api/jobs/${jobId}/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      $("#assessment-dialog").close();
+      await refresh();
+      showNotice("評估日期已新增。");
+    } catch (error) {
+      showNotice(error.message, true);
+    }
+  });
+  $("#assessment-dialog").addEventListener("click", (event) => {
+    if (event.target === $("#assessment-dialog")) $("#assessment-dialog").close();
+  });
 }
 
 function openDocumentDialog() {
@@ -1066,6 +1135,22 @@ async function handleClick(event) {
     $("#document-dialog").close();
     return;
   }
+  if (event.target.closest("[data-close-assessment]")) {
+    $("#assessment-dialog").close();
+    return;
+  }
+  if (event.target.closest("[data-open-assessment]")) {
+    openAssessmentDialog();
+    return;
+  }
+  if (event.target.closest("[data-new-job]")) {
+    openJob().catch((error) => showNotice(error.message, true));
+    return;
+  }
+  if (event.target.closest("[data-clear-job-filters]")) {
+    clearJobFilters();
+    return;
+  }
   if (event.target.closest("[data-back-to-jobs]")) {
     setPage(state.previousPage || "jobs");
     return;
@@ -1179,6 +1264,7 @@ async function initialize() {
   $("#edit-stage").addEventListener("click", () => openStageDialog(currentStage()));
   $("#stage-form").addEventListener("submit", saveStage);
   bindDocumentDialog();
+  bindAssessmentDialog();
   $("#stage-select").addEventListener("change", async (event) => {
     if (!confirmLeavingJob()) {
       event.target.value = String(state.stageId);
@@ -1198,7 +1284,7 @@ async function initialize() {
     await refresh();
     window.setInterval(() => {
       const hasOpenMenu = Boolean($(".job-actions[open], #job-filter-dropdown[open]"));
-      if (!document.hidden && !$("#job-dialog").open && !hasOpenMenu) {
+      if (!document.hidden && !$("#job-dialog").open && !$("#assessment-dialog").open && !hasOpenMenu) {
         refresh({ background: true }).catch((error) => showNotice(error.message, true));
       }
     }, 60000);

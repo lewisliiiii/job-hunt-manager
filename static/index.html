@@ -166,5 +166,41 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="assessment-dialog" class="app-dialog assessment-dialog">
+    <form id="assessment-form" class="dialog-form">
+      <div class="dialog-heading">
+        <div><div class="eyebrow">評估日程</div><h2>新增評估</h2></div>
+        <button type="button" class="icon-button" data-close-assessment aria-label="關閉">
+          <svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+      <div class="job-form-grid">
+        <label class="field-full">對應職位
+          <select name="job_id" id="assessment-job-select" required></select>
+        </label>
+        <label>類型
+          <select name="kind">
+            <option value="interview">面試</option>
+            <option value="test">Take-home test</option>
+          </select>
+        </label>
+        <label>項目名稱
+          <input name="title" required maxlength="160" placeholder="例如：第一輪面試">
+        </label>
+        <div class="field-full inline-form-row" data-event-dates></div>
+        <div class="field-full" data-event-format></div>
+        <label class="field-full">資訊 / 備註
+          <textarea name="details" maxlength="3000" placeholder="面試形式、測驗說明等"></textarea>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" data-close-assessment>取消</button>
+        <button type="submit" class="primary-button">新增評估</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

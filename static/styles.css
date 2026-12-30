@@ -411,13 +411,17 @@ button.stat-card:hover {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(300px, 0.92fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
 .panel {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-canvas);
+}
+.dashboard-grid .panel {
+  display: flex;
+  flex-direction: column;
 }
 .panel-header {
   display: flex;
@@ -452,6 +456,18 @@ button.stat-card:hover {
 }
 .panel-action:hover { background: var(--bg-hover); color: var(--ink-primary); }
 .panel-body { border-top: 1px solid var(--border); }
+.dashboard-grid .panel-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.dashboard-grid .empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
 
 .upcoming-row,
 .recent-row {
@@ -540,6 +556,25 @@ button.stat-card:hover {
   color: var(--ink-muted);
 }
 .empty-icon svg { width: 20px; height: 20px; }
+.empty-actions,
+.table-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.empty-actions .primary-button,
+.empty-actions .secondary-button,
+.table-empty-actions .primary-button,
+.table-empty-actions .secondary-button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.panel-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .recent-company,
 .company-initial {
@@ -922,11 +957,13 @@ button.stat-card:hover {
   background: rgba(15, 15, 15, 0.35);
 }
 .job-dialog { width: min(740px, calc(100vw - 32px)); }
+.assessment-dialog { width: min(560px, calc(100vw - 32px)); }
 .stage-dialog { width: min(440px, calc(100vw - 32px)); }
 .document-dialog { width: min(460px, calc(100vw - 32px)); }
 .dialog-content,
 .document-upload-form,
-.stage-dialog .dialog-form { padding: 22px 24px 24px; }
+.stage-dialog .dialog-form,
+.assessment-dialog .dialog-form { padding: 22px 24px 24px; }
 .document-upload-form { display: grid; gap: 14px; }
 .document-upload-control {
   display: flex;
@@ -1080,6 +1117,8 @@ button.stat-card:hover {
 .field-edit-form select,
 .field-edit-form textarea,
 .dialog-form input,
+.dialog-form select,
+.dialog-form textarea,
 .job-form input,
 .job-form select,
 .job-form textarea,
@@ -1103,6 +1142,7 @@ button.stat-card:hover {
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 .field-edit-form textarea { min-height: 90px; resize: vertical; }
+.dialog-form textarea { min-height: 76px; resize: vertical; }
 .job-form textarea,
 .event-form textarea,
 .inline-form textarea { min-height: 76px; resize: vertical; }
@@ -1111,6 +1151,8 @@ button.stat-card:hover {
 .field-edit-form select:focus,
 .field-edit-form textarea:focus,
 .dialog-form input:focus,
+.dialog-form select:focus,
+.dialog-form textarea:focus,
 .job-form input:focus,
 .job-form select:focus,
 .job-form textarea:focus,
