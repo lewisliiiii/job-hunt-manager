@@ -298,6 +298,7 @@ function renderStages() {
 async function selectStage(nextId) {
   if (nextId === state.stageId) return;
   if (!(await confirmLeavingJob())) return;
+  const leavingJob = state.page === "job";
   state.stageId = nextId;
   localStorage.setItem("job-hunt-stage", String(state.stageId));
   renderStages();
@@ -305,6 +306,11 @@ async function selectStage(nextId) {
     await refresh();
   } catch (error) {
     showNotice(error.message, true);
+  } finally {
+    if (leavingJob) {
+      state.currentJob = null;
+      await setPage(state.previousPage || "jobs");
+    }
   }
 }
 
