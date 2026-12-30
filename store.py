@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 APP_NAME = "job-hunt-manager"
 STATUSES = ("saved", "applied", "interviewing", "offer", "rejected", "withdrawn", "expired")
 NAME_COMPONENTS = ("full_name", "company", "position", "suffix")
+PRIMARY_DISPLAY_MODES = ("title", "company")
 INVALID_FILENAME_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -107,7 +108,8 @@ class Store:
                     name_order TEXT NOT NULL DEFAULT 'full_name,company,position,suffix',
                     separator TEXT NOT NULL DEFAULT '_',
                     space_replacement TEXT NOT NULL DEFAULT '',
-                    suffix TEXT NOT NULL DEFAULT 'CV'
+                    suffix TEXT NOT NULL DEFAULT 'CV',
+                    primary_display TEXT NOT NULL DEFAULT 'title'
                 );
                 """
             )
@@ -146,11 +148,15 @@ class Store:
                         END
                         """
                     )
+            if "primary_display" not in settings_columns:
+                db.execute(
+                    "ALTER TABLE app_settings ADD COLUMN primary_display TEXT NOT NULL DEFAULT 'title'"
+                )
             db.execute(
                 """
                 INSERT OR IGNORE INTO app_settings
-                    (id, full_name, rename_cv_enabled, name_order, separator, space_replacement, suffix)
-                VALUES (1, '', 0, 'full_name,company,position,suffix', '_', '', 'CV')
+                    (id, full_name, rename_cv_enabled, name_order, separator, space_replacement, suffix, primary_display)
+                VALUES (1, '', 0, 'full_name,company,position,suffix', '_', '', 'CV', 'title')
                 """
             )
             settings = db.execute(
@@ -226,6 +232,10 @@ class Store:
         if not isinstance(rename_cv_enabled, bool):
             raise ValueError("Default CV renaming setting must be on or off")
 
+        primary_display = data.get("primary_display", current["primary_display"])
+        if primary_display not in PRIMARY_DISPLAY_MODES:
+            raise ValueError("Job primary display must be title or company")
+
         setting_fields = ("full_name", "name_order", "separator", "space_replacement", "suffix")
         if not rename_cv_enabled:
             if any(
@@ -233,7 +243,9 @@ class Store:
                 for field in setting_fields
             ):
                 raise ValueError("Enable default CV renaming to change its settings")
-            return self._save_cv_settings(current, rename_cv_enabled)
+            return self._save_cv_settings(
+                {**current, "primary_display": primary_display}, rename_cv_enabled
+            )
 
         name_order = data.get("name_order", current["name_order"])
         if not isinstance(name_order, str):
@@ -269,6 +281,7 @@ class Store:
             "separator": separator,
             "space_replacement": space_replacement,
             "suffix": suffix,
+            "primary_display": primary_display,
         }
         return self._save_cv_settings(settings, rename_cv_enabled)
 
@@ -288,13 +301,14 @@ class Store:
                 """
                 UPDATE app_settings
                 SET full_name = ?, rename_cv_enabled = ?, name_order = ?,
-                    separator = ?, space_replacement = ?, suffix = ?
+                    separator = ?, space_replacement = ?, suffix = ?, primary_display = ?
                 WHERE id = 1
                 """,
                 (
                     settings["full_name"], int(rename_cv_enabled),
                     settings["name_order"], settings["separator"],
                     settings["space_replacement"], settings["suffix"],
+                    settings["primary_display"],
                 ),
             )
         return self.get_settings()

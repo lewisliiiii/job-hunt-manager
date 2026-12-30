@@ -455,6 +455,22 @@ button.stat-card:hover {
   white-space: nowrap;
 }
 .panel-action:hover { background: var(--bg-hover); color: var(--ink-primary); }
+.panel-footer-toggle {
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.panel-footer-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
 .panel-body { border-top: 1px solid var(--border); }
 .dashboard-grid .panel-body {
   flex: 1;
@@ -1203,8 +1219,16 @@ textarea::placeholder { color: var(--ink-muted); }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 16px;
 }
+.settings-display-field,
 .settings-master-toggle,
 .settings-form > .dialog-actions { grid-column: 1 / -1; }
+.settings-display-field {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
 .settings-master-toggle {
   min-height: 44px;
   border: 1px solid var(--border);

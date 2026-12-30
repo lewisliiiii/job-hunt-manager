@@ -23,6 +23,8 @@ const state = {
   settingsDirty: false,
   lastComponentDropAt: 0,
   noticeTimer: null,
+  lastDashboard: null,
+  showAllUpcoming: false,
 };
 
 const FILENAME_COMPONENTS = [
@@ -187,6 +189,21 @@ async function updateJobStatus(select) {
   }
 }
 
+function primaryDisplayMode() {
+  return state.settings?.primary_display === "company" ? "company" : "title";
+}
+
+function jobDisplayPair(job) {
+  return primaryDisplayMode() === "company"
+    ? { primary: job.company, secondary: job.title }
+    : { primary: job.title, secondary: job.company };
+}
+
+function jobOptionLabel(job) {
+  const { primary, secondary } = jobDisplayPair(job);
+  return `${primary} · ${secondary}`;
+}
+
 function eventDate(event) {
   return event.kind === "interview" ? event.event_date : event.due_date || event.sent_on;
 }
@@ -261,9 +278,15 @@ function renderSettingsPage() {
   const page = $("#settings-page");
   page.innerHTML = `
     <section class="panel settings-panel">
-      <header class="panel-header"><div><div class="panel-heading"><h2>履歷檔名設定</h2></div><div class="panel-subtitle">設定個人資料和履歷上傳時的預設命名方式</div></div></header>
+      <header class="panel-header"><div><div class="panel-heading"><h2>偏好與檔名設定</h2></div><div class="panel-subtitle">設定列表顯示順序、個人資料與履歷上傳時的預設命名方式</div></div></header>
       <div class="panel-body settings-panel-body">
         <form id="settings-form" class="settings-form">
+          <label class="settings-display-field">列表主標題顯示順序
+            <select name="primary_display">
+              <option value="title" ${primaryDisplayMode() === "title" ? "selected" : ""}>職位名稱優先（例如：IT Intern · Conpak）</option>
+              <option value="company" ${primaryDisplayMode() === "company" ? "selected" : ""}>公司名稱優先（例如：Conpak · IT Intern）</option>
+            </select>
+          </label>
           <label class="setting-toggle settings-master-toggle"><input name="rename_cv_enabled" type="checkbox" ${settings.rename_cv_enabled ? "checked" : ""}>預設啟用履歷重新命名</label>
           <fieldset id="cv-naming-options" class="settings-subsettings">
             <legend class="sr-only">履歷檔名選項</legend>
@@ -411,6 +434,7 @@ async function saveSettings(event) {
   const form = event.currentTarget;
   const data = {
     rename_cv_enabled: form.elements.rename_cv_enabled.checked,
+    primary_display: form.elements.primary_display.value,
   };
   if (data.rename_cv_enabled) {
     data.full_name = form.elements.full_name.value;
@@ -428,6 +452,8 @@ async function saveSettings(event) {
     state.settings = result.settings;
     state.settingsDirty = false;
     renderSettingsPage();
+    if (state.lastDashboard) renderDashboard(state.lastDashboard);
+    renderJobs();
     showNotice("設定已保存。");
   } catch (error) {
     showNotice(error.message, true);
@@ -435,6 +461,7 @@ async function saveSettings(event) {
 }
 
 function renderDashboard(dashboard) {
+  state.lastDashboard = dashboard;
   const stats = dashboard.stats;
   const metrics = [
     { label: "已申請職位", value: stats.applied, foot: `${stats.total} 個職位記錄`, icon: ICONS.send },
@@ -453,7 +480,12 @@ function renderDashboard(dashboard) {
       <div class="stat-foot">${item.foot}</div>
     </button>`).join("");
   const upcoming = dashboard.upcoming;
-  const upcomingHtml = upcoming.length ? upcoming.map((event) => {
+  const upcomingLimit = 5;
+  const visibleUpcoming = state.showAllUpcoming ? upcoming : upcoming.slice(0, upcomingLimit);
+  const upcomingToggleHtml = upcoming.length > upcomingLimit
+    ? `<button type="button" class="panel-footer-toggle" data-toggle-upcoming>${state.showAllUpcoming ? `收合為 ${upcomingLimit} 項` : `顯示其餘 ${upcoming.length - upcomingLimit} 項`}</button>`
+    : "";
+  const upcomingHtml = upcoming.length ? `${visibleUpcoming.map((event) => {
     const date = shortDate(eventDate(event));
     const tag = event.kind === "interview" ? "面試" : "Take-home test";
     return `
@@ -463,7 +495,7 @@ function renderDashboard(dashboard) {
           <div class="row-meta">${escapeHtml(event.company)} · ${escapeHtml(event.job_title)}${event.kind === "interview" && event.interview_time ? ` · ${escapeHtml(event.interview_time)}` : ""}${event.kind === "interview" && event.interview_format ? ` · ${escapeHtml(event.interview_format)}` : ""}${event.kind === "test" && event.sent_on ? ` · 發出 ${formatDate(event.sent_on, { month: "short", day: "numeric" })}` : ""}</div></div>
         <span class="type-tag ${event.kind === "test" ? "test" : ""}">${tag}</span>
       </div>`;
-  }).join("") : `<div class="empty-state">
+  }).join("")}${upcomingToggleHtml}` : `<div class="empty-state">
       <div class="empty-icon">${ICONS.clock}</div>
       <div>暫時沒有即將到來的面試或測驗限期。${state.jobs.length ? "" : "<br>先新增職位，即可加入評估日期。"}</div>
       <div class="empty-actions">${state.jobs.length
@@ -471,12 +503,15 @@ function renderDashboard(dashboard) {
         : `<button type="button" class="primary-button" data-new-job>${ICONS.plus}<span>新增第一個職位</span></button>`}</div>
     </div>`;
   const recent = [...state.jobs].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5);
-  const recentHtml = recent.length ? recent.map((job) => `
+  const recentHtml = recent.length ? recent.map((job) => {
+    const { primary, secondary } = jobDisplayPair(job);
+    return `
     <div class="recent-row" data-open-job="${job.id}" tabindex="0" role="button">
       <div class="recent-company">${escapeHtml(job.company.slice(0, 1))}</div>
-      <div class="row-main"><div class="row-title">${escapeHtml(job.company)}</div><div class="row-meta">${escapeHtml(job.title)} · ${job.applied_on ? `申請於 ${formatDate(job.applied_on, { month: "short", day: "numeric" })}` : "尚未申請"}</div></div>
+      <div class="row-main"><div class="row-title">${escapeHtml(primary)}</div><div class="row-meta">${escapeHtml(secondary)} · ${job.applied_on ? `申請於 ${formatDate(job.applied_on, { month: "short", day: "numeric" })}` : "尚未申請"}</div></div>
       ${statusPill(job.status)}
-    </div>`).join("") : `<div class="empty-state">
+    </div>`;
+  }).join("") : `<div class="empty-state">
       <div class="empty-icon">${ICONS.plus}</div>
       <div>新增第一個職位，開始追蹤申請進度。</div>
       <div class="empty-actions"><button type="button" class="primary-button" data-new-job>${ICONS.plus}<span>新增第一個職位</span></button></div>
@@ -526,9 +561,11 @@ function renderJobs() {
     const matchesStatus = !selectedFilters.length || selectedFilters.includes(job.status);
     return matchesText && matchesStatus;
   });
-  const rows = filtered.length ? filtered.map((job) => `
+  const rows = filtered.length ? filtered.map((job) => {
+    const { primary, secondary } = jobDisplayPair(job);
+    return `
     <tr data-open-job="${job.id}" tabindex="0">
-      <td><div class="company-cell"><span class="company-initial">${escapeHtml(job.company.slice(0, 1))}</span><div class="company-meta"><a class="company-link" href="#" data-open-job="${job.id}">${escapeHtml(job.company)}</a><div class="job-title-cell">${escapeHtml(job.title)}</div></div><span class="row-open-hint" aria-hidden="true">開啟</span></div></td>
+      <td><div class="company-cell"><span class="company-initial">${escapeHtml(job.company.slice(0, 1))}</span><div class="company-meta"><a class="company-link" href="#" data-open-job="${job.id}">${escapeHtml(primary)}</a><div class="job-title-cell">${escapeHtml(secondary)}</div></div><span class="row-open-hint" aria-hidden="true">開啟</span></div></td>
       <td>${escapeHtml(job.platform || "—")}</td>
       <td>${job.applied_on ? formatDate(job.applied_on) : "—"}</td>
       <td class="status-cell">${statusSelect(job)}</td>
@@ -541,7 +578,8 @@ function renderJobs() {
           <button type="button" class="danger-action" data-delete-job="${job.id}">刪除職位</button>
         </div>
       </details></td>
-    </tr>`).join("") : `<tr><td class="table-empty" colspan="6"><strong>${state.jobs.length ? "找不到符合條件的職位" : "這個階段尚未有職位"}</strong><div>${state.jobs.length ? "試試其他關鍵字或篩選條件。" : "新增職位記錄，即可整理申請進度與文件。"}</div><div class="table-empty-actions">${state.jobs.length
+    </tr>`;
+  }).join("") : `<tr><td class="table-empty" colspan="6"><strong>${state.jobs.length ? "找不到符合條件的職位" : "這個階段尚未有職位"}</strong><div>${state.jobs.length ? "試試其他關鍵字或篩選條件。" : "新增職位記錄，即可整理申請進度與文件。"}</div><div class="table-empty-actions">${state.jobs.length
       ? `<button type="button" class="secondary-button" data-clear-job-filters>清除搜尋與篩選</button>`
       : `<button type="button" class="primary-button" data-new-job>${ICONS.plus}<span>新增第一個職位</span></button>`}</div></td></tr>`;
   const page = $("#jobs-page");
@@ -567,7 +605,7 @@ function renderJobs() {
             </div>
           </div>
         </details></div></div>
-      <div class="jobs-table-wrap"><table class="jobs-table"><thead><tr><th>公司 / 職位</th><th>招聘平台</th><th>申請日期</th><th>進度</th><th>評估日期</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="jobs-body"></tbody></table></div>`;
+      <div class="jobs-table-wrap"><table class="jobs-table"><thead><tr><th id="jobs-primary-heading">職位 / 公司</th><th>招聘平台</th><th>申請日期</th><th>進度</th><th>評估日期</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="jobs-body"></tbody></table></div>`;
     $("#job-search", page).addEventListener("input", renderJobs);
     const dropdown = $("#job-filter-dropdown", page);
     dropdown.addEventListener("change", (event) => {
@@ -608,6 +646,8 @@ function renderJobs() {
   $("#clear-status-filter", page).disabled = selectedFilters.length === 0;
   $("#clear-job-filters", page).hidden = !hasFilters;
   $("#jobs-count").textContent = `${filtered.length} / ${state.jobs.length} 個職位`;
+  const heading = $("#jobs-primary-heading", page);
+  if (heading) heading.textContent = primaryDisplayMode() === "company" ? "公司 / 職位" : "職位 / 公司";
   $("#jobs-body").innerHTML = rows;
 }
 
@@ -907,7 +947,7 @@ function openAssessmentDialog() {
   form.reset();
   const select = $("#assessment-job-select");
   select.innerHTML = state.jobs.map((job) => (
-    `<option value="${job.id}">${escapeHtml(job.company)} · ${escapeHtml(job.title)}</option>`
+    `<option value="${job.id}">${escapeHtml(jobOptionLabel(job))}</option>`
   )).join("");
   updateEventFormFields(form);
   $("#assessment-dialog").showModal();
@@ -1149,6 +1189,11 @@ async function handleClick(event) {
   }
   if (event.target.closest("[data-clear-job-filters]")) {
     clearJobFilters();
+    return;
+  }
+  if (event.target.closest("[data-toggle-upcoming]")) {
+    state.showAllUpcoming = !state.showAllUpcoming;
+    if (state.lastDashboard) renderDashboard(state.lastDashboard);
     return;
   }
   if (event.target.closest("[data-back-to-jobs]")) {
