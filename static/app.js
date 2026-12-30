@@ -518,14 +518,18 @@ function renderJobs() {
   });
   const rows = filtered.length ? filtered.map((job) => `
     <tr data-open-job="${job.id}" tabindex="0">
-      <td><div class="company-cell"><span class="company-initial">${escapeHtml(job.company.slice(0, 1))}</span><div><a class="company-link" href="#" data-open-job="${job.id}">${escapeHtml(job.company)}</a><div class="job-title-cell">${escapeHtml(job.title)}</div></div></div></td>
+      <td><div class="company-cell"><span class="company-initial">${escapeHtml(job.company.slice(0, 1))}</span><div class="company-meta"><a class="company-link" href="#" data-open-job="${job.id}">${escapeHtml(job.company)}</a><div class="job-title-cell">${escapeHtml(job.title)}</div></div><span class="row-open-hint" aria-hidden="true">開啟</span></div></td>
       <td>${escapeHtml(job.platform || "—")}</td>
       <td>${job.applied_on ? formatDate(job.applied_on) : "—"}</td>
       <td class="status-cell">${statusSelect(job)}</td>
       <td>${job.event_count ? `${job.event_count} 項` : "—"}</td>
       <td class="job-actions-cell"><details class="job-actions" data-job-actions>
         <summary aria-label="更多職位操作" title="更多操作">${ICONS.more}</summary>
-        <div class="job-actions-menu"><button type="button" data-delete-job="${job.id}">刪除職位</button></div>
+        <div class="job-actions-menu">
+          <button type="button" data-open-job="${job.id}">查看詳情</button>
+          <div class="job-actions-divider" role="separator"></div>
+          <button type="button" class="danger-action" data-delete-job="${job.id}">刪除職位</button>
+        </div>
       </details></td>
     </tr>`).join("") : `<tr><td class="table-empty" colspan="6"><strong>${state.jobs.length ? "找不到符合條件的職位" : "這個階段尚未有職位"}</strong>${state.jobs.length ? "試試其他關鍵字或篩選條件。" : "新增職位記錄，即可整理申請進度與文件。"}</td></tr>`;
   const page = $("#jobs-page");
@@ -1114,6 +1118,18 @@ async function handleClick(event) {
       await api(`/api/jobs/${job.id}`, { method: "DELETE" });
       await refresh();
       showNotice("職位及其相關文件已刪除。");
+    } catch (error) {
+      showNotice(error.message, true);
+    }
+    return;
+  }
+  const openMenuAction = event.target.closest(".job-actions-menu [data-open-job]");
+  if (openMenuAction) {
+    event.preventDefault();
+    const menu = openMenuAction.closest("details");
+    if (menu) menu.open = false;
+    try {
+      await openJob(Number(openMenuAction.dataset.openJob));
     } catch (error) {
       showNotice(error.message, true);
     }
