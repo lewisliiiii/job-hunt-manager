@@ -59,6 +59,7 @@ class Store:
                     id INTEGER PRIMARY KEY,
                     name TEXT NOT NULL,
                     expiry_days INTEGER NOT NULL DEFAULT 120 CHECK (expiry_days > 0),
+                    is_hidden INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -113,6 +114,13 @@ class Store:
                 );
                 """
             )
+            stage_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(stages)").fetchall()
+            }
+            if "is_hidden" not in stage_columns:
+                db.execute(
+                    "ALTER TABLE stages ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0"
+                )
             event_columns = {
                 row["name"] for row in db.execute("PRAGMA table_info(events)").fetchall()
             }
@@ -330,9 +338,21 @@ class Store:
                 return None
             name = self.required_text(data.get("name", row["name"]), "Stage name")
             days = self.valid_days(data.get("expiry_days", row["expiry_days"]))
+            is_hidden = row["is_hidden"]
+            if "is_hidden" in data:
+                raw_hidden = data["is_hidden"]
+                if not isinstance(raw_hidden, bool):
+                    raise ValueError("is_hidden must be a boolean")
+                is_hidden = 1 if raw_hidden else 0
+                if is_hidden and not row["is_hidden"]:
+                    visible_count = db.execute(
+                        "SELECT COUNT(*) FROM stages WHERE is_hidden = 0"
+                    ).fetchone()[0]
+                    if visible_count <= 1:
+                        raise ValueError("必須至少保留一個顯示中的求職階段。")
             db.execute(
-                "UPDATE stages SET name = ?, expiry_days = ? WHERE id = ?",
-                (name, days, stage_id),
+                "UPDATE stages SET name = ?, expiry_days = ?, is_hidden = ? WHERE id = ?",
+                (name, days, is_hidden, stage_id),
             )
         self.expire_stale_jobs()
         return self.as_dict(self.one("SELECT * FROM stages WHERE id = ?", (stage_id,)))

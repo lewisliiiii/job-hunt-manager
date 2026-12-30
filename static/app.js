@@ -46,6 +46,7 @@ const ICONS = {
   more: `<svg class="icon-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="3.5" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="8" cy="12.5" r="1.2"/></svg>`,
   grip: `<svg class="icon-xs" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></svg>`,
   chevronDown: `<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>`,
+  settings: `<svg class="icon-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.25"/><path d="M8 2v1.25M8 12.75V14M2 8h1.25M12.75 8H14M3.76 3.76l.88.88M11.36 11.36l.88.88M12.24 3.76l-.88.88M4.64 11.36l-.88.88"/></svg>`,
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -270,6 +271,43 @@ function eventDate(event) {
   return event.kind === "interview" ? event.event_date : event.due_date || event.sent_on;
 }
 
+function renderStages() {
+  const visibleStages = state.stages.filter((stage) => !stage.is_hidden);
+  const hiddenStages = state.stages.filter((stage) => Boolean(stage.is_hidden));
+  const itemHtml = (stage) => {
+    const active = stage.id === state.stageId;
+    return `
+      <div class="stage-item ${active ? "active" : ""}" role="listitem">
+        <button type="button" class="stage-item-button" data-select-stage="${stage.id}" ${active ? 'aria-current="true"' : ""}>
+          <span class="stage-item-dot" aria-hidden="true"></span>
+          <span class="stage-item-name">${escapeHtml(stage.name)}</span>
+        </button>
+        <button type="button" class="stage-item-edit" data-edit-stage="${stage.id}" aria-label="階段設定：${escapeHtml(stage.name)}" title="階段設定">${ICONS.settings}</button>
+      </div>`;
+  };
+  $("#stage-list").innerHTML = visibleStages.map(itemHtml).join("");
+  const hiddenGroup = $("#hidden-stages-group");
+  hiddenGroup.hidden = hiddenStages.length === 0;
+  $("#hidden-stages-summary").textContent = `已隱藏（${hiddenStages.length}）`;
+  $("#hidden-stage-list").innerHTML = hiddenStages.map(itemHtml).join("");
+  if (hiddenStages.some((stage) => stage.id === state.stageId)) {
+    hiddenGroup.open = true;
+  }
+}
+
+async function selectStage(nextId) {
+  if (nextId === state.stageId) return;
+  if (!(await confirmLeavingJob())) return;
+  state.stageId = nextId;
+  localStorage.setItem("job-hunt-stage", String(state.stageId));
+  renderStages();
+  try {
+    await refresh();
+  } catch (error) {
+    showNotice(error.message, true);
+  }
+}
+
 async function loadStages(preferredId) {
   const result = await api("/api/stages");
   state.stages = result.stages;
@@ -277,12 +315,10 @@ async function loadStages(preferredId) {
   const savedId = Number(localStorage.getItem("job-hunt-stage"));
   const chosen = state.stages.find((stage) => stage.id === Number(preferredId))
     || state.stages.find((stage) => stage.id === savedId)
+    || state.stages.find((stage) => !stage.is_hidden)
     || state.stages[0];
   state.stageId = chosen.id;
-  $("#stage-select").innerHTML = state.stages.map((stage) =>
-    `<option value="${stage.id}">${escapeHtml(stage.name)}</option>`
-  ).join("");
-  $("#stage-select").value = String(state.stageId);
+  renderStages();
   localStorage.setItem("job-hunt-stage", String(state.stageId));
 }
 
@@ -1212,12 +1248,27 @@ async function openStageDialog(stage = null) {
   const form = $("#stage-form");
   form.elements.name.value = stage?.name || "";
   form.elements.expiry_days.value = stage?.expiry_days || 120;
+  const hiddenField = $("#stage-hidden-field");
+  hiddenField.hidden = !stage;
+  const hiddenCheckbox = form.elements.is_hidden;
+  hiddenCheckbox.checked = Boolean(stage?.is_hidden);
+  const visibleCount = state.stages.filter((item) => !item.is_hidden).length;
+  const isOnlyVisible = Boolean(stage && !stage.is_hidden && visibleCount <= 1);
+  hiddenCheckbox.disabled = isOnlyVisible;
+  hiddenField.title = isOnlyVisible ? "至少需要保留一個顯示中的求職階段" : "";
   $("#stage-dialog").showModal();
 }
 
 async function saveStage(event) {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+  const form = event.currentTarget;
+  const data = {
+    name: form.elements.name.value,
+    expiry_days: form.elements.expiry_days.value,
+  };
+  if (state.editingStageId) {
+    data.is_hidden = Boolean(form.elements.is_hidden.checked);
+  }
   try {
     const path = state.editingStageId ? `/api/stages/${state.editingStageId}` : "/api/stages";
     const result = await api(path, {
@@ -1225,7 +1276,7 @@ async function saveStage(event) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
-    const nextId = result.stage.id;
+    const nextId = state.editingStageId ? state.stageId : result.stage.id;
     await loadStages(nextId);
     $("#stage-dialog").close();
     await refresh();
@@ -1259,6 +1310,17 @@ async function handleClick(event) {
   }
   if (event.target.closest("[data-open-assessment]")) {
     openAssessmentDialog();
+    return;
+  }
+  const selectStageBtn = event.target.closest("[data-select-stage]");
+  if (selectStageBtn) {
+    await selectStage(Number(selectStageBtn.dataset.selectStage));
+    return;
+  }
+  const editStageBtn = event.target.closest("[data-edit-stage]");
+  if (editStageBtn) {
+    const stage = state.stages.find((item) => item.id === Number(editStageBtn.dataset.editStage));
+    if (stage) openStageDialog(stage);
     return;
   }
   if (event.target.closest("[data-new-job]")) {
@@ -1404,23 +1466,9 @@ async function initialize() {
   $$(".nav-link").forEach((button) => button.addEventListener("click", () => setPage(button.dataset.page)));
   $("#add-job").addEventListener("click", () => openJob().catch((error) => showNotice(error.message, true)));
   $("#new-stage").addEventListener("click", () => openStageDialog());
-  $("#edit-stage").addEventListener("click", () => openStageDialog(currentStage()));
   $("#stage-form").addEventListener("submit", saveStage);
   bindDocumentDialog();
   bindAssessmentDialog();
-  $("#stage-select").addEventListener("change", async (event) => {
-    if (!(await confirmLeavingJob())) {
-      event.target.value = String(state.stageId);
-      return;
-    }
-    state.stageId = Number(event.target.value);
-    localStorage.setItem("job-hunt-stage", String(state.stageId));
-    try {
-      await refresh();
-    } catch (error) {
-      showNotice(error.message, true);
-    }
-  });
   try {
     await loadStages();
     await loadSettings();
