@@ -1386,6 +1386,12 @@ async function initialize() {
   $("#job-dialog").addEventListener("click", (event) => {
     if (event.target === $("#job-dialog")) closeJobDialog();
   });
+  $("#document-dialog").addEventListener("click", (event) => {
+    if (event.target === $("#document-dialog")) $("#document-dialog").close();
+  });
+  $("#stage-dialog").addEventListener("click", (event) => {
+    if (event.target === $("#stage-dialog")) $("#stage-dialog").close();
+  });
   document.addEventListener("keydown", (event) => {
     if (event.target.closest("[data-job-actions], [data-status-select-wrap]")) return;
     const row = event.target.closest("[data-open-job][tabindex]");
