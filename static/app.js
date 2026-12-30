@@ -96,9 +96,57 @@ function showNotice(message, isError = false) {
   state.noticeTimer = isError ? null : setTimeout(hideNotice, 4800);
 }
 
-function setPage(page) {
+function showConfirmDialog({
+  eyebrow = "確認操作",
+  title = "確定要繼續嗎？",
+  message = "",
+  confirmLabel = "確定",
+  cancelLabel = "取消",
+  tone = "danger",
+} = {}) {
+  const dialog = $("#confirm-dialog");
+  const acceptBtn = $("#confirm-dialog-accept");
+  const cancelBtn = $("#confirm-dialog-cancel");
+  $("#confirm-dialog-eyebrow").textContent = eyebrow;
+  $("#confirm-dialog-title").textContent = title;
+  $("#confirm-dialog-message").textContent = message;
+  acceptBtn.textContent = confirmLabel;
+  cancelBtn.textContent = cancelLabel;
+  acceptBtn.className = tone === "danger"
+    ? "danger-button confirm-danger-button"
+    : "primary-button";
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      dialog.removeEventListener("click", onClick);
+      dialog.removeEventListener("cancel", onCancel);
+      if (dialog.open) dialog.close();
+      resolve(result);
+    };
+    const onClick = (event) => {
+      if (event.target === dialog || event.target.closest("[data-confirm-cancel]")) {
+        finish(false);
+      } else if (event.target.closest("#confirm-dialog-accept")) {
+        finish(true);
+      }
+    };
+    const onCancel = (event) => {
+      event.preventDefault();
+      finish(false);
+    };
+    dialog.addEventListener("click", onClick);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+    cancelBtn.focus();
+  });
+}
+
+async function setPage(page) {
   const changed = page !== state.page;
-  if (changed && !confirmLeavingJob()) return false;
+  if (changed && !(await confirmLeavingJob())) return false;
   state.page = page;
   $("#dashboard-page").hidden = page !== "dashboard";
   $("#jobs-page").hidden = page !== "jobs";
@@ -112,15 +160,29 @@ function setPage(page) {
   return true;
 }
 
-function confirmLeavingJob() {
+async function confirmLeavingJob() {
   if (state.page === "settings" && state.settingsDirty) {
-    if (!window.confirm("設定有尚未保存的修改。要放棄修改並離開嗎？")) return false;
+    const confirmed = await showConfirmDialog({
+      eyebrow: "尚未保存",
+      title: "放棄設定修改？",
+      message: "設定有尚未保存的修改。離開後，這些變更將不會套用。",
+      confirmLabel: "放棄修改",
+      cancelLabel: "繼續編輯",
+    });
+    if (!confirmed) return false;
     state.settingsDirty = false;
     return true;
   }
   if (state.page !== "job") return true;
-  if (state.activeFieldDirty && !window.confirm("這個欄位有尚未保存的修改。要放棄修改並離開嗎？")) {
-    return false;
+  if (state.activeFieldDirty) {
+    const confirmed = await showConfirmDialog({
+      eyebrow: "尚未保存",
+      title: "放棄欄位修改？",
+      message: "這個欄位有尚未保存的修改。離開後，這些變更將不會儲存。",
+      confirmLabel: "放棄修改",
+      cancelLabel: "繼續編輯",
+    });
+    if (!confirmed) return false;
   }
   state.editingJobId = null;
   state.activeField = null;
@@ -749,9 +811,16 @@ async function saveJobField(event) {
   }
 }
 
-function startFieldEdit(field) {
-  if (state.activeFieldDirty && !window.confirm("這個欄位有尚未保存的修改。要放棄並修改另一個欄位嗎？")) {
-    return;
+async function startFieldEdit(field) {
+  if (state.activeFieldDirty) {
+    const confirmed = await showConfirmDialog({
+      eyebrow: "尚未保存",
+      title: "放棄目前欄位修改？",
+      message: "目前欄位有尚未保存的修改。切換至其他欄位後，變更將不會儲存。",
+      confirmLabel: "放棄並切換",
+      cancelLabel: "繼續編輯",
+    });
+    if (!confirmed) return;
   }
   const job = state.currentJob;
   if (!job || !$(`#field-${field}`)) return;
@@ -762,8 +831,17 @@ function startFieldEdit(field) {
   $("[name]", form).focus();
 }
 
-function cancelFieldEdit() {
-  if (state.activeFieldDirty && !window.confirm("這個欄位有尚未保存的修改。要放棄修改嗎？")) return;
+async function cancelFieldEdit() {
+  if (state.activeFieldDirty) {
+    const confirmed = await showConfirmDialog({
+      eyebrow: "尚未保存",
+      title: "放棄欄位修改？",
+      message: "這個欄位有尚未保存的修改，取消後將還原為原本內容。",
+      confirmLabel: "放棄修改",
+      cancelLabel: "繼續編輯",
+    });
+    if (!confirmed) return;
+  }
   state.activeField = null;
   state.activeFieldDirty = false;
   renderJobFields();
@@ -841,7 +919,7 @@ async function openJob(jobId = null) {
     bindJobDialog(job);
     return;
   }
-  if (!confirmLeavingJob()) return;
+  if (!(await confirmLeavingJob())) return;
   if ($("#job-dialog").open) $("#job-dialog").close();
   if (state.page !== "job") state.previousPage = state.page;
   state.editingJobId = jobId;
@@ -1225,7 +1303,14 @@ async function handleClick(event) {
   }
   const deleteDocument = event.target.closest("[data-delete-document]");
   if (deleteDocument) {
-    if (!window.confirm("確定要刪除這個本機文件嗎？")) return;
+    const confirmed = await showConfirmDialog({
+      eyebrow: "刪除文件",
+      title: "確定刪除這個文件？",
+      message: "檔案將從本機儲存空間移除，此操作無法復原。",
+      confirmLabel: "刪除文件",
+      cancelLabel: "取消",
+    });
+    if (!confirmed) return;
     try {
       await api(`/api/jobs/${state.editingJobId}/documents/${deleteDocument.dataset.deleteDocument}`, { method: "DELETE" });
       await openJob(state.editingJobId);
@@ -1243,7 +1328,14 @@ async function handleClick(event) {
       showNotice("找不到要刪除的職位，請重新整理後再試。", true);
       return;
     }
-    if (!window.confirm(`確定刪除「${job.company} · ${job.title}」？此操作會一併刪除該職位的面試、測驗及文件，且無法復原。`)) return;
+    const confirmed = await showConfirmDialog({
+      eyebrow: "刪除職位",
+      title: "確定刪除這個職位？",
+      message: `將一併刪除「${job.company} · ${job.title}」的面試、測驗及所有文件，且無法復原。`,
+      confirmLabel: "刪除職位",
+      cancelLabel: "取消",
+    });
+    if (!confirmed) return;
     try {
       await api(`/api/jobs/${job.id}`, { method: "DELETE" });
       await refresh();
@@ -1311,7 +1403,7 @@ async function initialize() {
   bindDocumentDialog();
   bindAssessmentDialog();
   $("#stage-select").addEventListener("change", async (event) => {
-    if (!confirmLeavingJob()) {
+    if (!(await confirmLeavingJob())) {
       event.target.value = String(state.stageId);
       return;
     }
@@ -1329,7 +1421,7 @@ async function initialize() {
     await refresh();
     window.setInterval(() => {
       const hasOpenMenu = Boolean($(".job-actions[open], #job-filter-dropdown[open]"));
-      if (!document.hidden && !$("#job-dialog").open && !$("#assessment-dialog").open && !hasOpenMenu) {
+      if (!document.hidden && !$("#job-dialog").open && !$("#assessment-dialog").open && !$("#confirm-dialog").open && !hasOpenMenu) {
         refresh({ background: true }).catch((error) => showNotice(error.message, true));
       }
     }, 60000);

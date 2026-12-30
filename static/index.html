@@ -202,5 +202,26 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="confirm-dialog" class="app-dialog confirm-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <div class="dialog-form confirm-dialog-form">
+      <div class="dialog-heading">
+        <div>
+          <div class="eyebrow" id="confirm-dialog-eyebrow">確認操作</div>
+          <h2 id="confirm-dialog-title">確定要繼續嗎？</h2>
+        </div>
+        <button type="button" class="icon-button" data-confirm-cancel aria-label="關閉">
+          <svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+      <p id="confirm-dialog-message" class="confirm-dialog-message"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" id="confirm-dialog-cancel" data-confirm-cancel>取消</button>
+        <button type="button" class="danger-button confirm-danger-button" id="confirm-dialog-accept">確定</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>
