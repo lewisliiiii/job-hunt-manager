@@ -154,6 +154,39 @@ function statusPill(status) {
   return `<span class="status-pill status-${escapeHtml(status)}">${escapeHtml(STATUS_LABELS[status] || status)}</span>`;
 }
 
+function statusSelect(job) {
+  const label = `${job.company} · ${job.title} 申請進度`;
+  return `
+    <span class="status-select-wrap" data-status-select-wrap>
+      <select class="status-pill status-select status-${escapeHtml(job.status)}" data-status-select="${job.id}" aria-label="${escapeHtml(label)}">
+        ${Object.entries(STATUS_LABELS).map(([key, text]) => `<option value="${key}" ${job.status === key ? "selected" : ""}>${text}</option>`).join("")}
+      </select>
+      ${ICONS.chevronDown}
+    </span>`;
+}
+
+async function updateJobStatus(select) {
+  const jobId = Number(select.dataset.statusSelect);
+  const job = state.jobs.find((item) => item.id === jobId);
+  const previousStatus = job ? job.status : "";
+  const nextStatus = select.value;
+  if (!job || nextStatus === previousStatus) return;
+  select.disabled = true;
+  try {
+    await api(`/api/jobs/${jobId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    await refresh();
+    showNotice(`已更新為「${STATUS_LABELS[nextStatus] || nextStatus}」。`);
+  } catch (error) {
+    select.value = previousStatus;
+    select.disabled = false;
+    showNotice(error.message, true);
+  }
+}
+
 function eventDate(event) {
   return event.kind === "interview" ? event.event_date : event.due_date || event.sent_on;
 }
@@ -488,7 +521,7 @@ function renderJobs() {
       <td><div class="company-cell"><span class="company-initial">${escapeHtml(job.company.slice(0, 1))}</span><div><a class="company-link" href="#" data-open-job="${job.id}">${escapeHtml(job.company)}</a><div class="job-title-cell">${escapeHtml(job.title)}</div></div></div></td>
       <td>${escapeHtml(job.platform || "—")}</td>
       <td>${job.applied_on ? formatDate(job.applied_on) : "—"}</td>
-      <td>${statusPill(job.status)}</td>
+      <td class="status-cell">${statusSelect(job)}</td>
       <td>${job.event_count ? `${job.event_count} 項` : "—"}</td>
       <td class="job-actions-cell"><details class="job-actions" data-job-actions>
         <summary aria-label="更多職位操作" title="更多操作">${ICONS.more}</summary>
@@ -537,6 +570,10 @@ function renderJobs() {
       renderJobs();
     });
     $("#clear-job-filters", page).addEventListener("click", clearJobFilters);
+    $("#jobs-body", page).addEventListener("change", (event) => {
+      const select = event.target.closest("[data-status-select]");
+      if (select) updateJobStatus(select);
+    });
   }
   const filterLabel = selectedFilters.length === 0
     ? "所有狀態"
@@ -1082,7 +1119,7 @@ async function handleClick(event) {
     }
     return;
   }
-  if (event.target.closest("[data-job-actions]")) return;
+  if (event.target.closest("[data-job-actions], [data-status-select-wrap]")) return;
   const open = event.target.closest("[data-open-job]");
   if (open) {
     event.preventDefault();
@@ -1112,7 +1149,7 @@ async function initialize() {
     if (event.target === $("#job-dialog")) closeJobDialog();
   });
   document.addEventListener("keydown", (event) => {
-    if (event.target.closest("[data-job-actions]")) return;
+    if (event.target.closest("[data-job-actions], [data-status-select-wrap]")) return;
     const row = event.target.closest("[data-open-job][tabindex]");
     if (row && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();

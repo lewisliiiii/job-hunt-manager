@@ -578,6 +578,41 @@ button.stat-card:hover {
 .status-withdrawn,
 .status-expired { color: #93353a; background: #fdebec; }
 
+.status-cell { white-space: nowrap; }
+.status-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.status-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  padding: 2px 22px 2px 8px;
+  cursor: pointer;
+  transition: box-shadow 120ms ease, opacity 120ms ease;
+}
+.status-select:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px rgba(55, 53, 47, 0.16);
+}
+.status-select:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.status-select option {
+  color: var(--ink-primary);
+  background: var(--bg-canvas);
+}
+.status-select-wrap svg {
+  position: absolute;
+  right: 6px;
+  width: 11px;
+  height: 11px;
+  color: currentColor;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
 /* Jobs Table */
 .jobs-toolbar {
   display: flex;
